@@ -61,6 +61,7 @@ Mọi công cụ chạy trong một thanh bên (sidebar) được chèn vào `fa
 |---|---|
 | **Bài viết của tôi** | Duyệt bài viết với bộ lọc loại bài, quyền riêng tư và ngày đăng; xoá, ẩn, gỡ thẻ, chuyển vào thùng rác hoặc lưu trữ hàng loạt. |
 | **Tải tin nhắn** | Xuất cuộc trò chuyện Messenger ra HTML, CSV, TXT hoặc Excel. |
+| **Feed Focus** | Lọc newsfeed theo danh sách cho phép: chỉ giữ bài viết và story từ bạn bè, nhóm, trang bạn chọn; ẩn quảng cáo, reels, gợi ý và người lạ. Danh sách đồng bộ từ tài khoản bằng một nút, chỉnh từng người hoặc chọn trực tiếp trên trang bạn bè / đang theo dõi / nhóm của Facebook, sao lưu ra JSON. Có thể tắt riêng nguồn Theo dõi và Nhóm; thanh trạng thái nổi và các ô thống kê (hôm nay / 7 ngày / trung bình) cho biết số bài đã chặn. |
 
 ### Tự động hoá
 
@@ -132,6 +133,7 @@ src/
                            quét UID, trang token
     account/               bạn bè, nhóm, theo dõi (pages · components · hooks · services · types)
     content/               bài viết của tôi, tải tin nhắn
+    feed-focus/            bộ lọc newsfeed theo danh sách cho phép (trang cài đặt; bộ lọc chạy qua auto-run)
     automation/            đăng bài đa nhóm, chia sẻ hàng loạt, Post Radar, quét & bình luận, auto bot comment
     inbox/                 trình gửi tin nhắn hàng loạt
     auto-run/              tiện ích tự chạy trên trang (chặn đã xem, tổng cảm xúc, nút video)
@@ -169,5 +171,6 @@ pnpm version minor && git push --follow-tags
 Mọi issue và pull request đều được hoan nghênh. Đọc [CONTRIBUTING.md](CONTRIBUTING.md) để biết cách cài đặt, quy ước và danh sách kiểm tra cho PR, và [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) về quy tắc cộng đồng. Lỗi bảo mật xin báo qua [SECURITY.md](SECURITY.md); cách xử lý dữ liệu được mô tả trong [PRIVACY.md](PRIVACY.md). Thay đổi theo từng phiên bản nằm trong [CHANGELOG.md](CHANGELOG.md). Hãy giữ quy tắc đặt tên ở trên và bo góc thống nhất 8 px trong bộ UI ở `src/modules/shared/ui`.
 
 ## Giấy phép
+
 
 [MIT](LICENSE) © 2026 Trịnh Xuân Thuỷ

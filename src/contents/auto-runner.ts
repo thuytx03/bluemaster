@@ -18,6 +18,7 @@ import type { AutoRunFeatureId } from 'src/modules/auto-run/auto-run.types'
 // Isolated-world features (DOM only, or need chrome.*)
 import { activate as fbAddDownloadVideoBtn } from 'src/modules/auto-run/features/facebook/add-download-video-btn.feature'
 import { activate as fbAddVideoControlBtn } from 'src/modules/auto-run/features/facebook/add-video-control-btn.feature'
+import { activate as fbFeedFocus } from 'src/modules/auto-run/features/facebook/feed-focus.feature'
 
 const isolatedActivators: Partial<Record<AutoRunFeatureId, () => (() => void)>> = {
     fb_addDownloadVideoBtn: fbAddDownloadVideoBtn,
@@ -46,3 +47,13 @@ async function init() {
 }
 
 init()
+
+// Feed Focus is switched on/off from its own tool (off by default), so it is
+// not part of the auto-run toggles: it always loads and checks its own flag.
+if (location.hostname === 'www.facebook.com') {
+    try {
+        fbFeedFocus()
+    } catch (e) {
+        console.warn('[Bluemaster] feed focus failed to start:', e)
+    }
+}
