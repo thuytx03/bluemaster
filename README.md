@@ -61,6 +61,7 @@ All tools run inside a sidebar injected on `facebook.com`, so you work on the pa
 |---|---|
 | **My posts** | Browse your posts with type, privacy and date filters; delete, hide, untag, move to trash or archive in bulk. |
 | **Download messages** | Export Messenger conversations as HTML, CSV, TXT or Excel. |
+| **Feed Focus** | An allowlist for the home feed: only posts and stories from the friends, groups and pages you tick stay visible; ads, reels, suggestions and everyone else are hidden. Lists sync from your account in one click, can be edited one by one or picked right on Facebook's friends / following / groups pages, and back up to JSON (FriendFocus backups import too). Following and groups can be switched off as sources; a floating bar and a 7-day chart show how many posts were blocked. |
 
 ### Automation
 
@@ -131,6 +132,7 @@ src/
                            session hook, bulk-action + delay utils, tool page shell; UID scraper, token page
     account/               friends, groups, following (pages · components · hooks · services · types)
     content/               my posts, message downloader
+    feed-focus/            allowlist feed filter (settings page; the filter itself runs from auto-run)
     automation/            multi-group posting, bulk share, Post Radar, search & comment, auto bot comment
     inbox/                 bulk messaging wizard
     auto-run/              page-level helpers (block seen, reaction totals, video buttons)
@@ -168,5 +170,8 @@ pnpm version minor && git push --follow-tags
 Issues and pull requests are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) for setup, conventions and the PR checklist, and [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) for community rules. Security issues go through [SECURITY.md](SECURITY.md); the data handling is described in [PRIVACY.md](PRIVACY.md). Changes per version are in [CHANGELOG.md](CHANGELOG.md). Keep the naming rules above and the single 8 px border radius used across the UI kit in `src/modules/shared/ui`.
 
 ## License
+
+Code adapted from other open-source projects is listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md) (Feed Focus builds on [FriendFocus](https://github.com/PercyPham/FriendFocus) by Percy Pham, MIT).
+
 
 [MIT](LICENSE) © 2026 Trịnh Xuân Thuỷ

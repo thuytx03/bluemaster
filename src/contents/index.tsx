@@ -7,6 +7,7 @@ import { Toaster } from "sonner"
 
 import "src/i18n"
 
+import { OPEN_SIDEBAR_EVENT } from "src/constants/app.constants"
 import { EStorageKey } from "src/constants/enum"
 import { APP_ROUTES } from "src/constants/route.constants"
 import FloatingBar from "src/contents/components/FloatingBar"
@@ -26,6 +27,21 @@ const AutoNavToScraper = () => {
       }
     })
   }, [navigate])
+  return null
+}
+
+/** Opens the panel on a route when another content script asks (see OPEN_SIDEBAR_EVENT). */
+const OpenSidebarListener = ({ onOpen }: { onOpen: () => void }) => {
+  const navigate = useNavigate()
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const path = (e as CustomEvent<{ path?: string }>).detail?.path
+      if (typeof path === "string" && path.startsWith("/")) navigate(path)
+      onOpen()
+    }
+    window.addEventListener(OPEN_SIDEBAR_EVENT, handler)
+    return () => window.removeEventListener(OPEN_SIDEBAR_EVENT, handler)
+  }, [navigate, onOpen])
   return null
 }
 
@@ -293,6 +309,7 @@ const RootContent = () => {
         <ErrorBoundary name="Root">
             <MemoryRouter>
               <AutoNavToScraper />
+              <OpenSidebarListener onOpen={openPanel} />
               <div
                 className={`bluemaster-root ${isResizing ? "bm-select-none" : ""}`}
                 data-bluemaster-theme={theme || "light"}>

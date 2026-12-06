@@ -19,6 +19,7 @@ import MultiUrlDownloadPage from "src/modules/download/pages/MultiUrlDownloadPag
 import AccessTokenPage from "src/modules/facebook/pages/AccessTokenPage"
 import ExportUIDPage from "src/modules/facebook/pages/ExportUIDPage"
 import ExtractUIDPage from "src/modules/facebook/pages/ExtractUIDPage"
+import FeedFocusPage from "src/modules/feed-focus/pages/FeedFocusPage"
 import InboxPage from "src/modules/inbox/pages/InboxPage"
 import SettingPage from "src/modules/settings/pages/SettingPage"
 import MainLayout from "src/modules/shared/layouts/MainLayout"
@@ -114,6 +115,8 @@ const AppRoutes = () => {
           element={<AutoBotCommentPage />}
           path={APP_ROUTES.FACEBOOK.AUTO_BOT_COMMENT}
         />
+
+        <Route element={<FeedFocusPage />} path={APP_ROUTES.FACEBOOK.FEED_FOCUS} />
 
         {/* Download Module */}
         <Route

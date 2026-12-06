@@ -20,6 +20,10 @@ export enum EStorageKey {
   INBOX_CAMPAIGN = "INBOX_CAMPAIGN",
   /** Facebook groups synced per identity (profile / page), replaces the xthuy-social groups API */
   FB_SYNCED_GROUPS = "FB_SYNCED_GROUPS",
+  /** Feed Focus: on/off, options and the allowed friends / groups / pages */
+  FEED_FOCUS = "FEED_FOCUS",
+  /** Feed Focus: posts hidden today ({ date, hidden }) */
+  FEED_FOCUS_STATS = "FEED_FOCUS_STATS",
 
   // Auto-run features
   PINNED_TOOLS = "PINNED_TOOLS",

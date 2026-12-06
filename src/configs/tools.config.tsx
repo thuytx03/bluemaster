@@ -17,7 +17,8 @@ import {
   Share2,
   Users,
   UsersRound,
-  Wrench
+  Wrench,
+  Focus
 } from "lucide-react"
 import { ReactNode, useMemo } from "react"
 import { useTranslation } from "react-i18next"
@@ -44,6 +45,7 @@ export type TToolKey =
   | "fb-post-campaign"
   | "fb-max-power-share"
   | "fb-auto-bot-comment"
+  | "fb-feed-focus"
 
 export type TToolCategory =
   | "facebook"
@@ -232,6 +234,16 @@ export const useTools = (): Tool[] => {
         description: t("nav_fb_download_messages_desc"),
         icon: <MessageSquareCode />,
         color: "bm-text-blue-500",
+        isNew: true
+      },
+      {
+        key: "fb-feed-focus",
+        category: "content",
+        path: APP_ROUTES.FACEBOOK.FEED_FOCUS,
+        label: t("fb_feed_focus"),
+        description: t("nav_fb_feed_focus_desc"),
+        icon: <Focus />,
+        color: "bm-text-blue-600",
         isNew: true
       },
       {

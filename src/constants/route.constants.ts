@@ -22,7 +22,8 @@ export const APP_ROUTES = {
     COMMENT_HUNTER: "/facebook/comment-hunter",
     POST_CAMPAIGN: "/facebook/post-campaign",
     MAX_POWER_SHARE: "/facebook/max-power-share",
-    AUTO_BOT_COMMENT: "/facebook/auto-bot-comment"
+    AUTO_BOT_COMMENT: "/facebook/auto-bot-comment",
+    FEED_FOCUS: "/facebook/feed-focus"
   },
   DOWNLOAD_ALL: {
     FACEBOOK: "/download-all/facebook"
