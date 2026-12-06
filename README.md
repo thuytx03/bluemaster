@@ -61,7 +61,7 @@ All tools run inside a sidebar injected on `facebook.com`, so you work on the pa
 |---|---|
 | **My posts** | Browse your posts with type, privacy and date filters; delete, hide, untag, move to trash or archive in bulk. |
 | **Download messages** | Export Messenger conversations as HTML, CSV, TXT or Excel. |
-| **Feed Focus** | An allowlist for the home feed: only posts and stories from the friends, groups and pages you tick stay visible; ads, reels, suggestions and everyone else are hidden. Lists sync from your account in one click, can be edited one by one or picked right on Facebook's friends / following / groups pages, and back up to JSON (FriendFocus backups import too). Following and groups can be switched off as sources; a floating bar and today / 7-day / average counters show how many posts were blocked. |
+| **Feed Focus** | An allowlist for the home feed: only posts and stories from the friends, groups and pages you tick stay visible; ads, reels, suggestions and everyone else are hidden. Lists sync from your account in one click, can be edited one by one or picked right on Facebook's friends / following / groups pages, and back up to JSON. Following and groups can be switched off as sources; a floating bar and today / 7-day / average counters show how many posts were blocked. |
 
 ### Automation
 

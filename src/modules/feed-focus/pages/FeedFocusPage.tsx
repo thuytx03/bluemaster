@@ -74,8 +74,7 @@ function Section({
 /**
  * Feed Focus: an allowlist for the home feed. First run is one button (load
  * lists + switch on); afterwards the page shows the switch and stats, with
- * list editing and backups tucked into collapsible sections. Dashboard layout
- * follows FriendFocus (MIT, see THIRD_PARTY_NOTICES.md).
+ * list editing and backups tucked into collapsible sections.
  */
 export default function FeedFocusPage() {
   const { t } = useTranslation()

@@ -4,7 +4,7 @@ import type {
   FeedFocusLog,
   FeedFocusSettings,
   FeedFocusStats,
-  FriendFocusBackup
+  SlugListBackup
 } from "src/modules/feed-focus/types/feed-focus.types"
 import { chromeUtils } from "src/utils/chrome.util"
 
@@ -142,10 +142,10 @@ export function toExportJson(s: FeedFocusSettings): string {
 }
 
 /**
- * FriendFocus stores profiles by URL slug (`hong.ngoc`, `profile.php?id=123`)
+ * Version-1 backups store profiles by URL slug (`hong.ngoc`, `profile.php?id=123`)
  * and groups as `groups/<id or vanity>`; turn those into entries.
  */
-function fromFriendFocusSlug(
+function fromSlugEntry(
   slug: string,
   name: string,
   kind: "profile" | "group"
@@ -175,32 +175,28 @@ function fromFriendFocusSlug(
       }
 }
 
-const isFriendFocusBackup = (data: any): data is FriendFocusBackup =>
+const isSlugListBackup = (data: any): data is SlugListBackup =>
   data?.version === 1 &&
   Array.isArray(data.friendList) &&
   Array.isArray(data.followingList) &&
   Array.isArray(data.groupList)
 
 /**
- * Parses a Feed Focus export, or a FriendFocus backup (`friendfocus-backup.json`)
- * so its users can move over; throws on anything else.
+ * Parses a Feed Focus export or a version-1 slug-list backup; throws on
+ * anything else.
  */
 export function fromExportJson(
   text: string
 ): Omit<FeedFocusSettings, "enabled"> {
   const data = JSON.parse(text)
-  if (isFriendFocusBackup(data)) {
+  if (isSlugListBackup(data)) {
     const convert = (
       list: { slug: string; name: string }[],
       kind: "profile" | "group"
     ) =>
       list
         .map((e) =>
-          fromFriendFocusSlug(
-            String(e.slug ?? ""),
-            String(e.name ?? e.slug),
-            kind
-          )
+          fromSlugEntry(String(e.slug ?? ""), String(e.name ?? e.slug), kind)
         )
         .filter((e): e is FeedFocusEntry => !!e)
     const now = new Date().toISOString()
@@ -218,7 +214,7 @@ export function fromExportJson(
     }
   }
   if (data?.app !== "bluemaster-feed-focus")
-    throw new Error("Not a Feed Focus or FriendFocus backup file")
+    throw new Error("Not a Feed Focus backup file")
   const list = (v: unknown) =>
     Array.isArray(v)
       ? v

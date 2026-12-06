@@ -1,19 +1,34 @@
 /**
  * Locating the home feed, its posts, a post's header links and the stories tray.
  *
- * Adapted from FriendFocus `src/content_scripts/newsfeed/newsfeed_utils.ts`
- * (https://github.com/PercyPham/FriendFocus), Copyright (c) 2026 Percy Pham,
- * MIT License — see THIRD_PARTY_NOTICES.md. Changes: typed helpers returning
- * elements only (matching lives in feed-filter.util), cached parent re-checked
- * per call, stories tray scoped to the main column.
- *
- * Facebook layout notes (from the same project):
+ * Facebook layout notes:
  * - feed posts are the direct children of a block that is a sibling of the
  *   screen-reader `<h3>` "Feed posts" heading inside `div[role="main"]`
  * - a post header is `div[data-ad-rendering-role="profile_name"]`; its action
  *   row holds `div[data-ad-rendering-role="like_button"]`
  * - the stories tray is a `div[role="region"]` containing `div[role="row"]`,
- *   one `div[data-type="hscroll-child"]` per story card
+ *   one `div[data-type="hscroll-child"]` per story card *
+ * Portions of this file are adapted from work licensed under the MIT License:
+ *
+ * Copyright (c) 2026 Percy Pham
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
  */
 
 let cachedFeedParent: Element | undefined

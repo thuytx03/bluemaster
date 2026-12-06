@@ -37,10 +37,9 @@ export interface FeedFocusStats {
 /** Posts hidden per local day, last 30 days: `{ "2026-12-06": 42 }` */
 export type FeedFocusLog = Record<string, number>
 
-/** Backup file written by the FriendFocus extension (`friendfocus-backup.json`, version 1). */
-export interface FriendFocusBackup {
+/** Version-1 backup format with lists keyed by URL slug (`friendList` / `followingList` / `groupList`). */
+export interface SlugListBackup {
   version: 1
-  isFriendFocus?: boolean
   isStatusIndicatorVisible?: boolean
   friendList: { slug: string; name: string }[]
   followingList: { slug: string; name: string }[]

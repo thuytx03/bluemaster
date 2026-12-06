@@ -15,8 +15,7 @@ const ICON: Record<FeedFocusListKey, ReactNode> = {
 }
 
 /**
- * "Content sources" card after the FriendFocus dashboard (MIT, see
- * THIRD_PARTY_NOTICES.md): friends are always a source, following and groups
+ * "Content sources" card: friends are always a source, following and groups
  * can be switched off; plus the display options.
  */
 export default function FeedFocusSources({

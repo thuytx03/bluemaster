@@ -19,7 +19,7 @@ type Entry = Omit<FeedFocusEntry, "allowed">
 
 /**
  * Fresh list with each entry's previous tick kept (matched by id, or by vanity
- * slug for entries imported from FriendFocus); first-time entries are ticked.
+ * slug for entries imported from a version-1 backup); first-time entries are ticked.
  */
 export function mergeEntries(
   previous: FeedFocusEntry[],

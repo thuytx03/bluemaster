@@ -61,7 +61,7 @@ Mọi công cụ chạy trong một thanh bên (sidebar) được chèn vào `fa
 |---|---|
 | **Bài viết của tôi** | Duyệt bài viết với bộ lọc loại bài, quyền riêng tư và ngày đăng; xoá, ẩn, gỡ thẻ, chuyển vào thùng rác hoặc lưu trữ hàng loạt. |
 | **Tải tin nhắn** | Xuất cuộc trò chuyện Messenger ra HTML, CSV, TXT hoặc Excel. |
-| **Feed Focus** | Lọc newsfeed theo danh sách cho phép: chỉ giữ bài viết và story từ bạn bè, nhóm, trang bạn chọn; ẩn quảng cáo, reels, gợi ý và người lạ. Danh sách đồng bộ từ tài khoản bằng một nút, chỉnh từng người hoặc chọn trực tiếp trên trang bạn bè / đang theo dõi / nhóm của Facebook, sao lưu ra JSON (nhập được cả bản sao lưu của FriendFocus). Có thể tắt riêng nguồn Theo dõi và Nhóm; thanh trạng thái nổi và các ô thống kê (hôm nay / 7 ngày / trung bình) cho biết số bài đã chặn. |
+| **Feed Focus** | Lọc newsfeed theo danh sách cho phép: chỉ giữ bài viết và story từ bạn bè, nhóm, trang bạn chọn; ẩn quảng cáo, reels, gợi ý và người lạ. Danh sách đồng bộ từ tài khoản bằng một nút, chỉnh từng người hoặc chọn trực tiếp trên trang bạn bè / đang theo dõi / nhóm của Facebook, sao lưu ra JSON. Có thể tắt riêng nguồn Theo dõi và Nhóm; thanh trạng thái nổi và các ô thống kê (hôm nay / 7 ngày / trung bình) cho biết số bài đã chặn. |
 
 ### Tự động hoá
 

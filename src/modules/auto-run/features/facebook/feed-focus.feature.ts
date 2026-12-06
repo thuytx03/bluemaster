@@ -2,10 +2,28 @@
  * Feed Focus (isolated world): keeps only posts and stories from the friends,
  * groups and pages ticked in the Feed Focus tool and hides everything else on
  * the home feed (ads, reels, suggestions, strangers). Does nothing while it is
- * switched off or the tab is hidden, and reacts live to settings changes.
+ * switched off or the tab is hidden, and reacts live to settings changes. *
+ * Portions of this file are adapted from work licensed under the MIT License:
  *
- * Locating the feed / headers / stories follows FriendFocus (MIT, see
- * feed-dom.util); the decision uses Bluemaster's allowlist matching.
+ * Copyright (c) 2026 Percy Pham
+ *
+ * Permission is hereby granted, free of charge, to any person obtaining a copy
+ * of this software and associated documentation files (the "Software"), to deal
+ * in the Software without restriction, including without limitation the rights
+ * to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+ * copies of the Software, and to permit persons to whom the Software is
+ * furnished to do so, subject to the following conditions:
+ *
+ * The above copyright notice and this permission notice shall be included in all
+ * copies or substantial portions of the Software.
+ *
+ * THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+ * IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+ * FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+ * AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+ * LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+ * OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+ * SOFTWARE.
  */
 import feedFocusStorage from "src/modules/feed-focus/services/feed-focus-storage.service"
 import type {

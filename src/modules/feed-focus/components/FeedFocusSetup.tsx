@@ -23,7 +23,7 @@ const STEPS: { key: FeedFocusListKey; icon: ReactNode }[] = [
 /**
  * First-run screen: one button loads friends, following and groups and turns
  * the filter on, showing each step as it happens. Restoring a backup is a
- * secondary link for people moving from FriendFocus or another browser.
+ * secondary link for people moving from another browser or extension.
  */
 export default function FeedFocusSetup({
   setup,

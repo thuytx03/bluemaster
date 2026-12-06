@@ -4,8 +4,7 @@ import { useTranslation } from "react-i18next"
 import { cn } from "src/modules/shared/ui"
 
 /**
- * Big on/off switch, after the status card of the
- * FriendFocus dashboard (MIT, see THIRD_PARTY_NOTICES.md).
+ * Big on/off switch.
  */
 export default function FeedFocusHero({
   enabled,
