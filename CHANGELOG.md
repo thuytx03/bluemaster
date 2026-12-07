@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-07
+
 ### Added
 - **Feed Focus** (Content): allowlist filter for the home feed. Only posts and stories from the friends, groups and pages you tick stay visible; ads, sponsored posts, reels, suggestions and everyone else are hidden. Friends, groups and following are synced from your account with the existing services, each entry can be unticked or picked right on Facebook's list pages, following and groups can be switched off as sources, lists export / import as JSON, a floating bar and today / 7-day / average counters show posts blocked, and first run is a single "Start" button that loads every list and switches the filter on. The sidebar can now be opened on a route from other content scripts (`OPEN_SIDEBAR_EVENT`). Off by default; everything runs locally.
 
@@ -76,3 +78,4 @@ First public release under the Bluemaster name.
 [1.0.1]: https://github.com/thuytx03/bluemaster/compare/v1.0.0...v1.0.1
 [1.0.2]: https://github.com/thuytx03/bluemaster/compare/v1.0.1...v1.0.2
 [1.1.0]: https://github.com/thuytx03/bluemaster/compare/v1.0.2...v1.1.0
+[1.2.0]: https://github.com/thuytx03/bluemaster/compare/v1.1.0...v1.2.0
