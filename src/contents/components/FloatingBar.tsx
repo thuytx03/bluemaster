@@ -2,10 +2,9 @@ import { Download, Home, Inbox, Pickaxe, Settings, X } from "lucide-react"
 import { ReactNode, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { useNavigate } from "react-router-dom"
-import iconUrl from "url:assets/icon.png"
 
 import { APP_ROUTES } from "src/constants/route.constants"
-import { cn } from "src/modules/shared/ui"
+import { cn, Logo } from "src/modules/shared/ui"
 
 interface FloatingBarProps {
   isOpen: boolean
@@ -47,13 +46,13 @@ const DockButton = ({ label, onClick, children, left, primary, small, hint }: Do
       aria-label={label}
       onClick={onClick}
       className={cn(
-        "bm-relative bm-inline-flex bm-shrink-0 bm-items-center bm-justify-center bm-overflow-hidden bm-rounded-full bm-transition-all bm-duration-200 focus-visible:bm-outline-none focus-visible:bm-shadow-glow active:bm-scale-95",
-        small ? "bm-h-7 bm-w-7" : "bm-h-10 bm-w-10",
+        "bm-relative bm-inline-flex bm-shrink-0 bm-items-center bm-justify-center bm-overflow-hidden bm-rounded-full bm-transition-all bm-duration-200 bm-ease-out hover:bm-scale-110 focus-visible:bm-outline-none focus-visible:bm-shadow-glow active:bm-scale-95",
+        primary ? "bm-h-9 bm-w-9" : small ? "bm-h-6 bm-w-6" : "bm-h-8 bm-w-8",
         primary
-          ? "bm-ring-1 bm-ring-white/80 bm-shadow-[0_6px_18px_rgba(24,119,242,0.45)] hover:bm-shadow-[0_8px_24px_rgba(24,119,242,0.6)]"
+          ? "bm-bg-[linear-gradient(135deg,#3B8CFF,#0A4FCB)] bm-ring-1 bm-ring-white/80 bm-shadow-[0_6px_18px_rgba(24,119,242,0.45)] hover:bm-brightness-110 hover:bm-shadow-[0_8px_26px_rgba(24,119,242,0.7)]"
           : small
-            ? "bm-bg-surface bm-text-fg-subtle bm-shadow-card bm-ring-1 bm-ring-line hover:bm-bg-danger hover:bm-text-white hover:bm-ring-danger"
-            : "bm-bg-surface bm-text-fg-muted bm-shadow-card bm-ring-1 bm-ring-line hover:bm-bg-brand hover:bm-text-brand-fg hover:bm-ring-brand"
+            ? "bm-bg-surface bm-text-fg-subtle bm-shadow-card bm-ring-1 bm-ring-line hover:bm-bg-danger hover:bm-text-white hover:bm-ring-danger hover:bm-shadow-[0_4px_12px_rgba(220,38,38,0.4)]"
+            : "bm-bg-surface bm-text-fg-muted bm-shadow-card bm-ring-1 bm-ring-line hover:bm-bg-brand hover:bm-text-brand-fg hover:bm-ring-brand hover:bm-shadow-[0_6px_16px_rgba(24,119,242,0.45)]"
       )}>
       {children}
     </button>
@@ -75,42 +74,42 @@ const FloatingBar = ({ isOpen, onOpen, theme, side = "right" }: FloatingBarProps
   }
 
   const reveal =
-    "bm-flex bm-flex-col bm-gap-2 bm-opacity-0 bm-pointer-events-none bm-transition-all bm-duration-200 group-hover/bar:bm-pointer-events-auto group-hover/bar:bm-translate-y-0 group-hover/bar:bm-opacity-100"
+    "bm-flex bm-flex-col bm-gap-1.5 bm-opacity-0 bm-pointer-events-none bm-transition-all bm-duration-200 group-hover/bar:bm-pointer-events-auto group-hover/bar:bm-translate-y-0 group-hover/bar:bm-opacity-100"
 
   return (
     <div
       data-bluemaster-theme={theme || "light"}
       className={cn(
-        "bm-group/bar bm-fixed bm-bottom-20 bm-z-[2147483647] bm-flex bm-flex-col bm-items-center bm-gap-2 bm-pointer-events-auto bm-animate-slide-in-right",
+        "bm-group/bar bm-fixed bm-bottom-20 bm-z-[2147483647] bm-flex bm-flex-col bm-items-center bm-gap-1.5 bm-pointer-events-auto bm-animate-slide-in-right",
         left ? "bm-left-3" : "bm-right-3"
       )}>
       {/* Extra shortcuts, revealed on hover */}
       <div className={cn(reveal, "bm-translate-y-2")}>
         <DockButton label={t("nav_home")} onClick={() => go(APP_ROUTES.HOME)} left={left}>
-          <Home size={16} />
+          <Home size={15} />
         </DockButton>
       </div>
 
       {/* Quick actions */}
       <DockButton label={t("auto_inbox")} onClick={() => go(APP_ROUTES.INBOX)} left={left}>
-        <Inbox size={16} />
+        <Inbox size={15} />
       </DockButton>
       <DockButton label={t("scan_uid")} onClick={() => go(APP_ROUTES.FACEBOOK.EXTRACT_UID)} left={left}>
-        <Pickaxe size={16} />
+        <Pickaxe size={15} />
       </DockButton>
       <DockButton label={t("batch_download")} onClick={() => go(APP_ROUTES.DOWNLOAD_ALL.FACEBOOK)} left={left}>
-        <Download size={16} />
+        <Download size={15} />
       </DockButton>
 
       {/* Mascot: opens the panel */}
       <DockButton label={t("open_panel")} hint={TOGGLE_SHORTCUT_LABEL} onClick={onOpen} left={left} primary>
-        <img src={iconUrl} alt="Bluemaster" className="bm-h-full bm-w-full bm-object-cover" draggable={false} />
+        <Logo variant="mark" size={22} />
       </DockButton>
 
       {/* Settings + hide launcher, revealed on hover */}
       <div className={cn(reveal, "-bm-translate-y-2 bm-items-center")}>
         <DockButton label={t("settings")} onClick={() => go(APP_ROUTES.SETTINGS)} left={left}>
-          <Settings size={16} />
+          <Settings size={15} />
         </DockButton>
         <DockButton
           label={t("hide_launcher")}
@@ -118,7 +117,7 @@ const FloatingBar = ({ isOpen, onOpen, theme, side = "right" }: FloatingBarProps
           onClick={() => setDismissed(true)}
           left={left}
           small>
-          <X size={13} />
+          <X size={11} />
         </DockButton>
       </div>
     </div>

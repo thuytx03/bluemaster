@@ -3,9 +3,9 @@ import React from "react"
 
 import "./style.css"
 
-import iconUrl from "url:assets/icon.png"
 
 import { EXTENSION_INFO } from "src/constants"
+import { Logo } from "src/modules/shared/ui"
 
 const STEPS = [
   { title: "Mở Facebook", desc: "Truy cập facebook.com trên trình duyệt." },
@@ -25,11 +25,7 @@ const Options = () => {
     <div className="bluemaster-root bm-min-h-screen bm-w-full bm-bg-app bm-text-fg x-dots">
       <div className="bm-mx-auto bm-flex bm-min-h-screen bm-max-w-2xl bm-flex-col bm-items-center bm-justify-center bm-gap-8 bm-px-6 bm-py-12">
         <div className="bm-flex bm-flex-col bm-items-center bm-text-center">
-          <span className="bm-inline-flex bm-h-20 bm-w-20 bm-items-center bm-justify-center bm-rounded-3xl x-gradient bm-p-[3px] bm-shadow-glow">
-            <span className="bm-inline-flex bm-h-full bm-w-full bm-items-center bm-justify-center bm-overflow-hidden bm-rounded-lg bm-bg-surface">
-              <img src={iconUrl} alt="logo" className="bm-h-12 bm-w-12 bm-object-contain" />
-            </span>
-          </span>
+          <Logo size={80} className="bm-drop-shadow-[0_8px_20px_rgba(24,119,242,0.35)]" />
           <h1 className="bm-mt-5 bm-text-4xl bm-font-extrabold bm-tracking-tight">
             <span className="x-gradient-text">{EXTENSION_INFO.displayName}</span>
           </h1>
