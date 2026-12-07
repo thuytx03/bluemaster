@@ -32,6 +32,8 @@ export enum EStorageKey {
   PAGE_INVITER_HISTORY = "PAGE_INVITER_HISTORY",
   /** Page Inviter: invites sent today per account */
   PAGE_INVITER_DAILY = "PAGE_INVITER_DAILY",
+  /** Delay / safety settings of every tool, keyed by the tool's delay storage key */
+  DELAY_CONFIGS = "DELAY_CONFIGS",
   /** Page Inviter: saved invitee lists (named ones + the last invited people) */
   PAGE_INVITER_SAVED_LISTS = "PAGE_INVITER_SAVED_LISTS",
   /** Message Cleaner: action / backup / protected chats / filters / safety settings */

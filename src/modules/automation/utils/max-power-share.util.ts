@@ -9,7 +9,8 @@ export const DELAY_DEFAULTS: Partial<DelayConfig> = {
   minDelay: 30,
   maxDelay: 100,
   sleepAfter: 10,
-  minSleep: 120
+  minSleep: 120,
+  maxSleep: 300
 }
 
 /** Parses one line: a group ID or a facebook.com/groups/... link. */
