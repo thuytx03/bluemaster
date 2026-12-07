@@ -11,6 +11,7 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 - The managed-Pages list (Inbox) also returns each Page's profile id, which invite / follow APIs need.
+- The "Facebook" menu group is now "Download & Extract" (bulk download, multi-URL download, UID scan) with a download icon; Access Token moved to Utilities.
 - Delay settings are saved as soon as they are valid (no Apply button), so a run always uses what the panel shows.
 - Bulk unfriend / unblock / unfollow / unlike, Max Power Share and large Post Radar runs ask for confirmation first; Max Power Share no longer ticks every group by default.
 
