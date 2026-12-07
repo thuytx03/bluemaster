@@ -4,7 +4,7 @@ import { useTranslation } from "react-i18next"
 import postsService from "src/modules/content/services/posts.service"
 import type { Post, PostAction, PostsLoadOptions, PostsLoadState } from "src/modules/content/types/posts.types"
 import { CACHE_TIME, getMyUid } from "src/modules/facebook/services/fb-graphql.service"
-import { getFromLocalStorageWithExpiry, saveToLocalStorageWithExpiry } from "src/utils/storage.util"
+import { getCached, setCached, updateCached } from "src/utils/storage.util"
 
 const cacheKeyOf = (uid: string) => `fb_manage_posts_${uid}`
 
@@ -48,7 +48,7 @@ export const usePosts = () => {
 
         const cacheKey = cacheKeyOf(uid)
         if (!forceRefresh && !accumulate && cursor === null) {
-          const cachedData = getFromLocalStorageWithExpiry<Post[]>(cacheKey)
+          const cachedData = await getCached<Post[]>(cacheKey)
           if (cachedData !== null) {
             setPosts(cachedData)
             setState("success")
@@ -71,7 +71,7 @@ export const usePosts = () => {
         // A newer load (or unmount) took over: it owns the state now
         if (isStale()) return
         if (result.complete) {
-          saveToLocalStorageWithExpiry(cacheKey, withoutHandled(result.list), CACHE_TIME.ONE_DAY)
+          void setCached(cacheKey, withoutHandled(result.list), CACHE_TIME.ONE_DAY)
         }
         setState("success")
       } catch (err) {
@@ -92,15 +92,7 @@ export const usePosts = () => {
     if (success) {
       handledIdsRef.current.add(storyId)
       setPosts((prev) => prev.filter((p) => p.storyId !== storyId))
-      const cacheKey = cacheKeyOf(uid)
-      const cached = getFromLocalStorageWithExpiry<Post[]>(cacheKey)
-      if (cached) {
-        saveToLocalStorageWithExpiry(
-          cacheKey,
-          cached.filter((p) => p.storyId !== storyId),
-          CACHE_TIME.ONE_DAY
-        )
-      }
+      void updateCached<Post[]>(cacheKeyOf(uid), (cached) => cached.filter((p) => p.storyId !== storyId))
     }
     return success
   }, [])

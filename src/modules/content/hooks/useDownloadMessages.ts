@@ -13,7 +13,7 @@ import type {
   MessageThread
 } from "src/modules/content/types/download-messages.types"
 import { CACHE_TIME, getMyUid } from "src/modules/facebook/services/fb-graphql.service"
-import { getFromLocalStorageWithExpiry, saveToLocalStorageWithExpiry } from "src/utils/storage.util"
+import { getCached, setCached } from "src/utils/storage.util"
 
 export const useDownloadMessages = () => {
   const { t } = useTranslation()
@@ -32,7 +32,7 @@ export const useDownloadMessages = () => {
 
         const cacheKey = `fb_download_messages_threads_${uid}`
         if (!options?.forceRefresh) {
-          const cached = getFromLocalStorageWithExpiry<MessageThread[]>(cacheKey)
+          const cached = await getCached<MessageThread[]>(cacheKey)
           if (cached) {
             setThreads(cached)
             setThreadsState("success")
@@ -47,7 +47,7 @@ export const useDownloadMessages = () => {
         })
 
         setThreads(formatted)
-        saveToLocalStorageWithExpiry<MessageThread[]>(cacheKey, formatted, CACHE_TIME.ONE_DAY)
+        void setCached<MessageThread[]>(cacheKey, formatted, CACHE_TIME.ONE_DAY)
         setThreadsState("success")
       } catch (e: unknown) {
         console.error("Failed to load messenger threads:", e)

@@ -1,4 +1,4 @@
-import { getFromLocalStorageWithExpiry, saveToLocalStorageWithExpiry } from 'src/utils/storage.util';
+import { getCached, setCached, updateCached } from 'src/utils/storage.util';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useState } from 'react';
 import { CACHE_TIME, getMyUid } from 'src/modules/facebook/services/fb-graphql.service';
@@ -36,7 +36,7 @@ export const useOutgoingRequests = () => {
 
                 if (cursor === null && !accumulate && !forceRefresh) {
                     const cacheKey = `fb_outgoing_requests_${uid}`;
-                    const cached = getFromLocalStorageWithExpiry<{ requests: OutgoingRequest[]; totalCount: number }>(cacheKey);
+                    const cached = await getCached<{ requests: OutgoingRequest[]; totalCount: number }>(cacheKey);
                     if (cached) {
                         setOutgoingRequests(cached.requests);
                         setOutgoingRequestsTotalCount(cached.totalCount ?? cached.requests.length);
@@ -71,7 +71,7 @@ export const useOutgoingRequests = () => {
                 });
 
                 if (result.completed) {
-                    saveToLocalStorageWithExpiry(
+                    void setCached(
                         `fb_outgoing_requests_${uid}`,
                         { requests: result.requests, totalCount: result.requests.length },
                         CACHE_TIME.ONE_DAY,
@@ -96,15 +96,11 @@ export const useOutgoingRequests = () => {
         const success = await outgoingRequestsService.cancelOutgoingRequest(uid, id);
 
         if (success) {
-            setOutgoingRequests((prev) => {
-                const updated = prev.filter((r) => r.id !== id);
-                saveToLocalStorageWithExpiry(
-                    `fb_outgoing_requests_${uid}`,
-                    { requests: updated, totalCount: Math.max(0, updated.length) },
-                    CACHE_TIME.ONE_DAY,
-                );
-                return updated;
-            });
+            setOutgoingRequests((prev) => prev.filter((r) => r.id !== id));
+            void updateCached<{ requests: OutgoingRequest[]; totalCount: number }>(`fb_outgoing_requests_${uid}`, (cached) => ({
+                requests: cached.requests.filter((r) => r.id !== id),
+                totalCount: Math.max(0, cached.totalCount - 1),
+            }));
             setOutgoingRequestsTotalCount((prev) => Math.max(0, prev - 1));
         }
 
