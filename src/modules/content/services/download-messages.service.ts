@@ -75,12 +75,15 @@ export function formatThread(node: RawThread, uid: string, fallbacks: ThreadName
     messagesCount: node?.messages_count ?? node?.unread_count ?? 0,
     threadType,
     image: threadImage,
-    participants
+    participants,
+    updatedAt: Number(node?.updated_time_precise) || undefined,
+    unreadCount: node?.unread_count ?? 0,
+    snippet: node?.last_message?.nodes?.[0]?.snippet ?? ""
   }
 }
 
-/** Latest 50 INBOX threads of the viewer. */
-export async function fetchMessageThreads(uid: string, fallbacks: ThreadNameFallbacks): Promise<MessageThread[]> {
+/** One page (50) of threads of a folder tag (INBOX, ARCHIVED …), newest first, updated before `before` (ms epoch; null = latest). */
+async function fetchThreadsPage(uid: string, before: number | null, tag = "INBOX"): Promise<RawThread[]> {
   const response = await fetchGraphQl({
     fb_api_req_friendly_name: DATA_GRAPHQL.THREADS.name,
     fb_api_caller_class: "RelayModern",
@@ -88,20 +91,57 @@ export async function fetchMessageThreads(uid: string, fallbacks: ThreadNameFall
     doc_id: DATA_GRAPHQL.THREADS.docId,
     variables: {
       limit: DATA_GRAPHQL.THREADS.limit,
-      before: null,
-      tags: ["INBOX"],
+      before,
+      tags: [tag],
       includeDeliveryReceipts: true,
       includeSeqID: false
     }
   })
-
   const parsed = parseSafe(response?.data?.body) as ThreadsQueryResult | null
-  const rawThreads: RawThread[] =
+  return (
     parsed?.data?.viewer?.message_threads?.nodes ??
     parsed?.data?.viewer?.message_threads?.edges?.map((e) => e.node) ??
     []
+  )
+}
 
-  return rawThreads.map((node) => formatThread(node, uid, fallbacks))
+/** Latest 50 INBOX threads of the viewer. */
+export async function fetchMessageThreads(uid: string, fallbacks: ThreadNameFallbacks): Promise<MessageThread[]> {
+  return (await fetchThreadsPage(uid, null)).map((node) => formatThread(node, uid, fallbacks))
+}
+
+/**
+ * Every thread the API lists in a folder (INBOX by default, or ARCHIVED; end-to-end
+ * encrypted chats are not among them), paging back by last-activity time, up to `maxThreads`.
+ */
+export async function fetchAllMessageThreads(
+  uid: string,
+  fallbacks: ThreadNameFallbacks,
+  {
+    maxThreads = 2000,
+    tag = "INBOX",
+    onProgress,
+    shouldStop
+  }: { maxThreads?: number; tag?: "INBOX" | "ARCHIVED"; onProgress?: (count: number) => void; shouldStop?: () => boolean } = {}
+): Promise<MessageThread[]> {
+  const all = new Map<string, MessageThread>()
+  let before: number | null = null
+  for (;;) {
+    if (all.size >= maxThreads || shouldStop?.()) break
+    const page = await fetchThreadsPage(uid, before, tag)
+    if (!page.length) break
+    for (const node of page) {
+      const thread = formatThread(node, uid, fallbacks)
+      if (thread.id) all.set(thread.id, tag === "ARCHIVED" ? { ...thread, archived: true } : thread)
+    }
+    onProgress?.(all.size)
+    const oldest = Number(page[page.length - 1]?.updated_time_precise)
+    // a cursor that does not move back in time would refetch the same page forever
+    if (!oldest || (before !== null && oldest >= before) || page.length < DATA_GRAPHQL.THREADS.limit) break
+    before = oldest - 1
+    await delay(DATA_GRAPHQL.MESSAGES.pageDelayMs)
+  }
+  return Array.from(all.values())
 }
 
 /**
@@ -165,6 +205,7 @@ export async function fetchThreadMessages(
 const downloadMessagesService = {
   formatThread,
   fetchMessageThreads,
+  fetchAllMessageThreads,
   fetchThreadMessages
 }
 

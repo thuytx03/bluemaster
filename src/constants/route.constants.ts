@@ -24,7 +24,8 @@ export const APP_ROUTES = {
     MAX_POWER_SHARE: "/facebook/max-power-share",
     AUTO_BOT_COMMENT: "/facebook/auto-bot-comment",
     FEED_FOCUS: "/facebook/feed-focus",
-    PAGE_INVITER: "/facebook/page-inviter"
+    PAGE_INVITER: "/facebook/page-inviter",
+    MESSAGE_CLEANER: "/facebook/message-cleaner"
   },
   DOWNLOAD_ALL: {
     FACEBOOK: "/download-all/facebook"

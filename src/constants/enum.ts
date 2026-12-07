@@ -34,6 +34,12 @@ export enum EStorageKey {
   PAGE_INVITER_DAILY = "PAGE_INVITER_DAILY",
   /** Page Inviter: saved invitee lists (named ones + the last invited people) */
   PAGE_INVITER_SAVED_LISTS = "PAGE_INVITER_SAVED_LISTS",
+  /** Message Cleaner: action / backup / protected chats / filters / safety settings */
+  MESSAGE_CLEANER_CONFIG = "MESSAGE_CLEANER_CONFIG",
+  /** Message Cleaner: chats archived / deleted by the tool */
+  MESSAGE_CLEANER_HISTORY = "MESSAGE_CLEANER_HISTORY",
+  /** Message Cleaner: chats processed today per account */
+  MESSAGE_CLEANER_DAILY = "MESSAGE_CLEANER_DAILY",
 
   // Auto-run features
   PINNED_TOOLS = "PINNED_TOOLS",

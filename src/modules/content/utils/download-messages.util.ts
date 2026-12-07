@@ -8,7 +8,9 @@ import type {
   RawMessage,
   ThreadTypeFilter
 } from "src/modules/content/types/download-messages.types"
+import { chromeUtils } from "src/utils/chrome.util"
 import { exportToCSV, exportToExcel, exportToTXT } from "src/utils/export.util"
+import { blobToBase64 } from "src/utils/file.util"
 
 interface Viewer {
   uid: string
@@ -184,6 +186,34 @@ export function generateHtmlContent(thread: MessageThread, messages: RawMessage[
 </html>`
 }
 
+const conversationBaseName = (thread: MessageThread, t: TFunction) => {
+  const cleanThreadName = (thread.name || t("download_messages_tool_html_default_name")).replace(
+    /[/\\?%*:|"<>\s]/g,
+    "_"
+  )
+  return `Messenger_${cleanThreadName}_${new Date().toISOString().slice(0, 10)}`
+}
+
+/**
+ * Saves the conversation as an HTML file through chrome.downloads and
+ * resolves only once Chrome reports the file complete (throws otherwise), so
+ * callers can rely on the copy before removing the chat. Unlike a page
+ * download it is never blocked by Chrome's "download multiple files" prompt.
+ */
+export async function saveConversationFileConfirmed(
+  thread: MessageThread,
+  messages: RawMessage[],
+  viewer: Viewer,
+  t: TFunction
+): Promise<void> {
+  const html = generateHtmlContent(thread, messages, viewer, t)
+  const url = await blobToBase64(new Blob([html], { type: "text/html;charset=utf-8" }))
+  await chromeUtils.downloadFile(
+    { url, filename: `Bluemaster/Messenger/${conversationBaseName(thread, t)}_${thread.id}.html` },
+    { waitUntilCompleted: true, retryCount: 1 }
+  )
+}
+
 /** Builds the conversation file (HTML or TXT) and hands it to the browser download. */
 export function saveConversationFile(
   thread: MessageThread,
@@ -192,11 +222,7 @@ export function saveConversationFile(
   viewer: Viewer,
   t: TFunction
 ): void {
-  const cleanThreadName = (thread.name || t("download_messages_tool_html_default_name")).replace(
-    /[/\\?%*:|"<>\s]/g,
-    "_"
-  )
-  const baseName = `Messenger_${cleanThreadName}_${new Date().toISOString().slice(0, 10)}`
+  const baseName = conversationBaseName(thread, t)
   if (format === "txt") {
     exportToTXT(generateTxtContent(thread, messages, viewer, t), `${baseName}.txt`)
   } else {

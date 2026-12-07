@@ -19,6 +19,15 @@ export interface MessageThread {
   threadType: string
   image: string | null
   participants: Participant[]
+  /** Last activity, ms epoch (from `updated_time_precise`) */
+  updatedAt?: number
+  unreadCount?: number
+  /** Preview of the last message */
+  snippet?: string
+  /** End-to-end encrypted chat: listed from the Messenger page, its messages cannot be fetched */
+  e2ee?: boolean
+  /** In the "Archived chats" folder */
+  archived?: boolean
 }
 
 export interface ChatMessage {
@@ -46,6 +55,8 @@ export interface RawParticipant {
 
 export interface RawThread {
   id?: string
+  updated_time_precise?: string
+  last_message?: { nodes?: Array<{ snippet?: string }> }
   name?: string | null
   thread_type?: string
   image?: { uri?: string } | string | null
