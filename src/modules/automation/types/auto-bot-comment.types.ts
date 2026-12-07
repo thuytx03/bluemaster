@@ -22,6 +22,8 @@ export interface BotCommentTemplate {
 }
 
 export interface BotCommentConfig {
+  /** Stored bot being run: posts it commented are remembered per bot across runs (falls back to the account) */
+  botId?: number
   groups: BotCommentGroup[]
   templates: BotCommentTemplate[]
   identities: BotCommentIdentity[]

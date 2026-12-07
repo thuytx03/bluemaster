@@ -10,7 +10,8 @@ import { useTranslation } from "react-i18next"
 
 import {
   PostThumb,
-  PostTypeBadge
+  PostTypeBadge,
+  safePermalink
 } from "src/modules/automation/components/post-radar/PostRadarParts"
 import type {
   RadarPost,
@@ -152,7 +153,7 @@ export default function PostRadarPostTable({
                 </div>
                 {p.message ? (
                   <a
-                    href={p.permalink}
+                    href={safePermalink(p)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="bm-mt-0.5 bm-line-clamp-2 bm-break-words bm-text-[12px] bm-text-brand-ink hover:bm-underline">
@@ -166,7 +167,7 @@ export default function PostRadarPostTable({
                 )}
                 <div className="bm-mt-1 bm-flex bm-flex-wrap bm-items-center bm-gap-x-3 bm-gap-y-0.5 bm-text-[11px] bm-text-fg-muted">
                   <a
-                    href={p.permalink}
+                    href={safePermalink(p)}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="bm-max-w-[150px] bm-truncate bm-font-mono bm-text-[10.5px] bm-text-brand-ink hover:bm-underline">

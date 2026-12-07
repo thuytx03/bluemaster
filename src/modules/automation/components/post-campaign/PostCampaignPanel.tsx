@@ -22,6 +22,7 @@ export function PostCampaignPanel() {
   const { t } = useTranslation()
   const {
     runState,
+    stopping,
     error,
     progress,
     logs,
@@ -155,6 +156,7 @@ export function PostCampaignPanel() {
           countdown={countdown}
           statusMsg={statusMsg}
           error={error}
+          stopping={stopping}
           onPause={pause}
           onResume={resume}
           onStop={stop}

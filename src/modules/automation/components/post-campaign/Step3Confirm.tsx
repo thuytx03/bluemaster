@@ -1,6 +1,7 @@
 import { ChevronLeft, Send } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
+import { sentAttachKind } from "src/modules/automation/components/post-campaign/slot-validation"
 import { usePostCampaignStore } from "src/modules/automation/hooks/usePostCampaignStore"
 import {
   getTypeLabel,
@@ -58,7 +59,7 @@ export function Step3Confirm({ onStart }: Props) {
                   {t("campaign_manager_post_tab", { index: i + 1 })}
                 </span>
                 <Badge tone="outline" size="xs">
-                  {getTypeLabel(t, p)}
+                  {getTypeLabel(t, { ...p, attachKind: sentAttachKind(p) })}
                 </Badge>
               </div>
               <p className="bm-line-clamp-3 bm-whitespace-pre-wrap bm-break-words bm-text-[12px] bm-text-fg-muted">

@@ -38,6 +38,7 @@ import {
   Button,
   Callout,
   cn,
+  ConfirmDialog,
   Input,
   Spinner,
   Surface,
@@ -46,11 +47,17 @@ import {
 
 const readDelay = () => getDelayConfig(DELAY_STORAGE_KEY, DELAY_DEFAULTS)
 
+function keepSelection(prev: SyncedGroup[], next: SyncedGroup[]) {
+  const ids = new Set(prev.map((g) => g.groupId))
+  return next.filter((g) => ids.has(g.groupId))
+}
+
 export function MaxPowerSharePanel() {
   const { t } = useTranslation()
   const { profile } = useFacebook()
   const {
     runState,
+    stopping,
     error,
     progress,
     logs,
@@ -74,6 +81,7 @@ export function MaxPowerSharePanel() {
   const [identityRows, setIdentityRows] = useState<SelectedIdentityRow[]>([])
   const [groupSettingsFor, setGroupSettingsFor] = useState<string | null>(null)
   const [delayConfig, setDelayConfig] = useState(readDelay)
+  const [confirmOpen, setConfirmOpen] = useState(false)
   const rowsRef = useRef(identityRows)
   rowsRef.current = identityRows
 
@@ -120,7 +128,9 @@ export function MaxPowerSharePanel() {
           ? {
               ...r,
               allGroups: groups,
-              selectedGroups: groups,
+              // Never auto-select: a fresh row starts empty, a re-sync keeps
+              // the user's picks that still exist in the new list
+              selectedGroups: keepSelection(r.selectedGroups, groups),
               loadingGroups: false
             }
           : r
@@ -271,6 +281,7 @@ export function MaxPowerSharePanel() {
         countdown={countdown}
         statusMsg={statusMsg}
         identityRows={identityRows}
+        stopping={stopping}
         onPause={pause}
         onResume={resume}
         onStop={stop}
@@ -440,10 +451,22 @@ export function MaxPowerSharePanel() {
           variant="primary"
           icon={<Play size={14} />}
           disabled={!shareUrl.trim() || totalGroupCount === 0}
-          onClick={() => void handleStart()}>
+          onClick={() => setConfirmOpen(true)}>
           {t("max_power_share_button_start_sharing")}
         </Button>
       </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={t("max_power_share_confirm_title")}
+        description={t("max_power_share_confirm_description", {
+          count: totalGroupCount,
+          eta: eta > 0 ? `~${formatEta(eta, t)}` : "0s"
+        })}
+        confirmText={t("max_power_share_button_start_sharing")}
+        onConfirm={() => void handleStart()}
+      />
 
       <IdentityPickerDialog
         open={pickerOpen}

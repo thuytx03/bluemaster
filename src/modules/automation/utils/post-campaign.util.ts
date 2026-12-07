@@ -62,9 +62,10 @@ export function processContent(
   const EMOJI_Q = ["😢", "😔", "🥺", "😞"]
   const pick = (arr: string[]) => arr[Math.floor(Math.random() * arr.length)]
 
+  // Replacer functions: a name containing "$&", "$1" … must be inserted as written
   let s = spinBare(raw)
-  s = s.replace(/\[g\]/g, groupName)
-  s = s.replace(/\[me\]/g, myName ?? "")
+  s = s.replace(/\[g\]/g, () => groupName)
+  s = s.replace(/\[me\]/g, () => myName ?? "")
   s = s.replace(/\[r\]/g, pick(EMOJI_R))
   s = s.replace(/\[y\]/g, pick(EMOJI_Y))
   s = s.replace(/\[q\]/g, pick(EMOJI_Q))

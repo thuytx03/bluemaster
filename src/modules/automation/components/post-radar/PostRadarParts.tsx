@@ -38,8 +38,42 @@ export function PostTypeBadge({
 }
 
 /** Post image thumbnail with a placeholder when missing or broken. */
-export function PostThumb({ src, size = 40 }: { src: string; size?: number }) {
+/**
+ * Imported CSV rows reach href / src / the share run unchecked: only an
+ * https link on facebook.com is kept, anything else is rebuilt from the post id.
+ */
+export function safePermalink(p: { permalink: string; postId: string }) {
+  try {
+    const u = new URL(p.permalink)
+    if (
+      u.protocol === "https:" &&
+      (u.hostname === "facebook.com" || u.hostname.endsWith(".facebook.com"))
+    )
+      return u.href
+  } catch {
+    // not a URL: fall through
+  }
+  return `https://www.facebook.com/${encodeURIComponent(p.postId)}`
+}
+
+/** Only https images are rendered (no data:/javascript:/http: from an import). */
+export function safeImageUrl(src: string) {
+  try {
+    return new URL(src).protocol === "https:" ? src : ""
+  } catch {
+    return ""
+  }
+}
+
+export function PostThumb({
+  src: rawSrc,
+  size = 40
+}: {
+  src: string
+  size?: number
+}) {
   const [failed, setFailed] = useState(false)
+  const src = safeImageUrl(rawSrc)
   return (
     <span
       className="bm-flex bm-shrink-0 bm-items-center bm-justify-center bm-overflow-hidden bm-rounded-lg bm-border bm-border-line bm-bg-surface-2"

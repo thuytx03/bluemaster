@@ -4,6 +4,7 @@
  * Kept free of React / UI imports: the MAIN-world capture script uses it too.
  */
 import type { CapturedInviteTemplate } from "src/modules/automation/types/page-inviter.types"
+import { isBlockedMessage } from "src/modules/automation/utils/fb-errors.util"
 import { isNumericId } from "src/modules/facebook/utils/fb-link.util"
 
 /** Invitee id arrays inside a variables object: arrays of numeric-string ids. */
@@ -165,9 +166,6 @@ export function buildVariables(
 
 // ------------------------------------------------------------- responses
 
-const BLOCK_PATTERN =
-  /limit|giới hạn|tạm thời|temporar|block|chặn|spam|too many|quá nhiều|can't use this feature|không thể sử dụng tính năng|1390008|1545012|\b368\b/i
-
 /** Reads a GraphQL invite response: ok, or the error and whether it means "rate-limited". */
 export function classifyInviteResponse(parsed: any, httpStatus?: number): {
   ok: boolean
@@ -189,7 +187,7 @@ export function classifyInviteResponse(parsed: any, httpStatus?: number): {
           .join(" · ")
       )
       .join(" | ")
-    return { ok: false, blocked: BLOCK_PATTERN.test(msg), msg: msg || "GraphQL error" }
+    return { ok: false, blocked: isBlockedMessage(msg), msg: msg || "GraphQL error" }
   }
   if (first.data == null) return { ok: false, blocked: false, msg: "No data" }
   // e.g. data.profile_plus_send_friend_follower_invite.invitees[].id

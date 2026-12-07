@@ -11,10 +11,12 @@ import {
 } from "lucide-react"
 import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
 
 import { CheckinSearch } from "src/modules/automation/components/post-campaign/CheckinSearch"
 import { PostConfigForm } from "src/modules/automation/components/post-campaign/PostConfigForm"
 import { PostPreview } from "src/modules/automation/components/post-campaign/PostPreview"
+import { slotAttachmentIssue } from "src/modules/automation/components/post-campaign/slot-validation"
 import { StatusBgPicker } from "src/modules/automation/components/post-campaign/StatusBgPicker"
 import { usePostCampaignStore } from "src/modules/automation/hooks/usePostCampaignStore"
 import type {
@@ -31,6 +33,7 @@ import {
 } from "src/modules/automation/utils/post-campaign.util"
 import {
   Button,
+  Callout,
   cn,
   Field,
   IconButton,
@@ -38,6 +41,9 @@ import {
   Select,
   Textarea
 } from "src/modules/shared/ui"
+
+/** The video is held in memory as a data URL (~1.33x its size) until the run uploads it */
+const MAX_VIDEO_MB = 100
 
 interface Props {
   allGroups: PostGroup[]
@@ -113,17 +119,21 @@ export function Step2Compose({ allGroups, bgCategories }: Props) {
         const current = usePostCampaignStore.getState().posts[idx]?.images ?? []
         patch({ images: [...current, ...imgs].slice(0, 10) }, idx)
       })
-      .catch(() => undefined)
+      .catch(() => toast.error(t("campaign_manager_read_file_failed")))
   }
 
   function handleVideo(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0]
     e.target.value = ""
     if (!file) return
+    if (file.size > MAX_VIDEO_MB * 1024 * 1024) {
+      toast.error(t("campaign_manager_video_too_large", { max: MAX_VIDEO_MB }))
+      return
+    }
     const idx = currentPostIdx
     readFileAsDataUrl(file)
       .then((video) => patch({ video }, idx))
-      .catch(() => undefined)
+      .catch(() => toast.error(t("campaign_manager_read_file_failed")))
   }
 
   const selectedBgPresets = slot.statusBgIds
@@ -132,7 +142,14 @@ export function Step2Compose({ allGroups, bgCategories }: Props) {
     )
     .filter(Boolean) as StatusBgPreset[]
 
-  const canNext = posts.some((p) => p.content.trim())
+  // Only posts with text are sent; each of them must carry its chosen attachment
+  const postIssues = posts
+    .map((p, i) => ({
+      i,
+      issue: p.content.trim() ? slotAttachmentIssue(p) : null
+    }))
+    .filter((x): x is { i: number; issue: string } => !!x.issue)
+  const canNext = posts.some((p) => p.content.trim()) && postIssues.length === 0
   const isStatusMode =
     slot.attachKind === "status" || slot.attachKind === "status_images"
   const isImageMode =
@@ -394,23 +411,15 @@ export function Step2Compose({ allGroups, bgCategories }: Props) {
         <span className="bm-text-[12.5px] bm-text-fg-muted">
           {t("campaign_manager_options_label")}
         </span>
+        {/* Facebook needs a real feeling objectId and none is available yet,
+            so the picker stays disabled rather than showing a chip that is never posted */}
         <button
           type="button"
-          onClick={() =>
-            patch({
-              feeling: slot.feeling
-                ? null
-                : {
-                    emoji: "😊",
-                    name: t("campaign_manager_feeling_happy")
-                  }
-            })
-          }
-          className={chip(!!slot.feeling)}>
+          disabled
+          title={t("campaign_manager_feeling_unavailable")}
+          className={cn(chip(false), "bm-cursor-not-allowed bm-opacity-50")}>
           <Smile size={12} />
-          {slot.feeling
-            ? `${slot.feeling.emoji} ${slot.feeling.name}`
-            : t("campaign_manager_attach_feeling")}
+          {t("campaign_manager_attach_feeling")}
         </button>
         <button
           type="button"
@@ -434,6 +443,16 @@ export function Step2Compose({ allGroups, bgCategories }: Props) {
       <PostPreview slot={slot} bgCategories={bgCategories} />
 
       <PostConfigForm allGroups={allGroups} />
+
+      {postIssues.length > 0 && (
+        <Callout tone="warning" compact>
+          {postIssues.map(({ i, issue }) => (
+            <div key={i}>
+              {t("campaign_manager_post_tab", { index: i + 1 })}: {t(issue)}
+            </div>
+          ))}
+        </Callout>
+      )}
 
       {/* Nav */}
       <div className="bm-flex bm-items-center bm-justify-between bm-gap-2 bm-border-t bm-border-line bm-pt-3">

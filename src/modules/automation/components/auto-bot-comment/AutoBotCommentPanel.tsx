@@ -72,6 +72,8 @@ export function AutoBotCommentPanel() {
       .filter((x): x is CommentTemplate => !!x)
 
     const config: BotCommentConfig = {
+      // Remembered (already commented) posts are tracked per bot
+      botId: bot.id,
       groups: bot.groups,
       templates: botTemplates.map((x) => ({
         content: x.content,
@@ -130,6 +132,7 @@ export function AutoBotCommentPanel() {
           countdown={runner.countdown}
           statusMsg={runner.statusMsg}
           error={runner.error}
+          stopping={runner.stopping}
           onPause={runner.pause}
           onResume={runner.resume}
           onStop={runner.stop}

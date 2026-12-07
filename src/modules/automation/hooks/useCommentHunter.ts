@@ -27,8 +27,18 @@ import {
   postLink,
   randomDelayMs
 } from "src/modules/automation/utils/comment-hunter.util"
+import {
+  DEFAULT_MAX_CONSECUTIVE_FAILS,
+  isBlockedMessage
+} from "src/modules/automation/utils/fb-errors.util"
+import { waitWithCountdown } from "src/utils/run-control.util"
 
 const EMPTY_PROGRESS: CkProgress = { done: 0, fail: 0, total: 0, current: 0 }
+
+/** Run controller of one job; a new run / reset gets a new token so a stopped loop can never resume. */
+interface RunToken {
+  aborted: boolean
+}
 
 /** Port of xthuy-social `comment-hunter/use-comment-hunter.ts`. */
 export const useCommentHunter = () => {
@@ -44,7 +54,7 @@ export const useCommentHunter = () => {
   const [progress, setProgress] = useState<CkProgress>(EMPTY_PROGRESS)
   const [images, setImages] = useState<CkImage[]>([])
 
-  const abortRef = useRef(false)
+  const runRef = useRef<RunToken>({ aborted: true })
   const unmountedRef = useRef(false)
   const logIdRef = useRef(0)
 
@@ -53,7 +63,7 @@ export const useCommentHunter = () => {
     unmountedRef.current = false
     return () => {
       unmountedRef.current = true
-      abortRef.current = true
+      runRef.current.aborted = true
     }
   }, [])
 
@@ -148,43 +158,22 @@ export const useCommentHunter = () => {
     []
   )
 
+  /** Waits `delayMs` with a countdown log row (deadline based, see waitWithCountdown); false when stopped. */
   const delayWithCountdown = useCallback(
-    async (delayMs: number) => {
-      if (delayMs < 2000) {
-        await new Promise<void>((r) => setTimeout(r, delayMs))
-        return
-      }
-      let remaining = Math.ceil(delayMs / 1000)
+    async (delayMs: number, token: RunToken) => {
+      const signals = { isAborted: () => token.aborted, isPaused: () => false }
+      if (delayMs < 2000) return waitWithCountdown(delayMs, signals)
+      const live = () => runRef.current === token
       const rowId = addLog(
-        t("comment_hunter_log_countdown", { seconds: remaining }),
+        t("comment_hunter_log_countdown", { seconds: Math.ceil(delayMs / 1000) }),
         "countdown"
       )
-
-      await new Promise<void>((resolve) => {
-        let done = false
-        const finish = () => {
-          if (done) return
-          done = true
-          clearInterval(tickId)
-          clearInterval(abortCheck)
-          clearTimeout(mainId)
-          removeLog(rowId)
-          resolve()
-        }
-        const tickId = setInterval(() => {
-          remaining--
-          if (remaining >= 0)
-            updateLog(
-              rowId,
-              t("comment_hunter_log_countdown", { seconds: remaining })
-            )
-          if (remaining <= 0) finish()
-        }, 1000)
-        const mainId = setTimeout(finish, delayMs)
-        const abortCheck = setInterval(() => {
-          if (abortRef.current) finish()
-        }, 400)
+      const cont = await waitWithCountdown(delayMs, signals, (left) => {
+        if (live() && left !== null)
+          updateLog(rowId, t("comment_hunter_log_countdown", { seconds: left }))
       })
+      removeLog(rowId)
+      return cont
     },
     [addLog, updateLog, removeLog, t]
   )
@@ -196,42 +185,60 @@ export const useCommentHunter = () => {
       images: imgs,
       doReact,
       delayMin,
-      delayMax
+      delayMax,
+      stopAfterErrors = DEFAULT_MAX_CONSECUTIVE_FAILS
     }: CkRunOptions) => {
       if (!commentText.trim() || !selectedPosts.length) return
+
+      runRef.current.aborted = true
+      const token: RunToken = { aborted: false }
+      runRef.current = token
+      /** false once reset / a newer run replaced this run: it must not write into their UI */
+      const live = () => runRef.current === token
+      const log: typeof addLog = (...args) => (live() ? addLog(...args) : -1)
+      const report = (p: CkProgress) => {
+        if (live()) setProgress(p)
+      }
+      let stoppedLogged = false
+      /** Stop pressed: logs it once; true when the loop must end */
+      const stopped = () => {
+        if (!token.aborted) return false
+        if (!stoppedLogged) log(t("comment_hunter_log_stopped_by_user"), "error")
+        stoppedLogged = true
+        return true
+      }
 
       const { posts: postsToRun, skipped } = dedupePostsForRun(selectedPosts)
 
       const total = postsToRun.length
       setState("running")
-      abortRef.current = false
       setLogs([])
       setResults([])
       setProgress({ done: 0, fail: 0, total, current: 0 })
 
       if (skipped > 0) {
-        addLog(t("comment_hunter_log_dedupe_warn", { skipped, total }), "warn")
+        log(t("comment_hunter_log_dedupe_warn", { skipped, total }), "warn")
       }
 
       const lineItems = parseCommentLines(commentText)
 
       let doneCount = 0
       let failCount = 0
+      let consecutiveFails = 0
+      /** Why the run ended early: account blocked / too many failures */
+      let haltMsg = ""
 
       for (let i = 0; i < postsToRun.length; i++) {
-        if (abortRef.current) {
-          addLog(t("comment_hunter_log_stopped_by_user"), "error")
-          break
-        }
+        if (stopped()) break
 
         const p = postsToRun[i]
         const index = i + 1
-        setProgress({ done: doneCount, fail: failCount, total, current: index })
+        report({ done: doneCount, fail: failCount, total, current: index })
 
         let photoId: string | null = null
         if (imgs.length) {
           const chosen = pickRandom(imgs)
-          addLog(
+          log(
             t("comment_hunter_log_uploading_image", {
               index,
               total,
@@ -241,18 +248,21 @@ export const useCommentHunter = () => {
           try {
             photoId = await uploadCommentImage(chosen)
             if (photoId)
-              addLog(
+              log(
                 t("comment_hunter_log_upload_success", { id: photoId }),
                 "success"
               )
-            else addLog(t("comment_hunter_log_upload_no_id"), "warn")
+            else log(t("comment_hunter_log_upload_no_id"), "warn")
           } catch (e) {
-            addLog(
+            log(
               t("comment_hunter_log_upload_failed", { message: errMsg(e) }),
               "warn"
             )
           }
         }
+
+        // Stop pressed during the upload: nothing is sent
+        if (stopped()) break
 
         const text =
           lineItems.length > 1
@@ -260,17 +270,17 @@ export const useCommentHunter = () => {
             : lineItems[0] ?? commentText.trim()
 
         if (doReact) {
-          addLog(
+          log(
             t("comment_hunter_log_reacting", { index, total, postId: p.postId })
           )
           try {
             await reactHuntPost(p)
-            addLog(
+            log(
               t("comment_hunter_log_react_success", { index, total }),
               "success"
             )
           } catch (e) {
-            addLog(
+            log(
               t("comment_hunter_log_react_failed", {
                 index,
                 total,
@@ -281,8 +291,10 @@ export const useCommentHunter = () => {
           }
         }
 
+        if (stopped()) break
+        let failMsg: string | null = null
         try {
-          addLog(
+          log(
             t("comment_hunter_log_sending_comment", {
               index,
               total,
@@ -291,26 +303,29 @@ export const useCommentHunter = () => {
           )
           await commentHuntPost(p, text, photoId)
           doneCount++
+          consecutiveFails = 0
           const linkUrl = postLink(p)
           const order = doneCount
-          addLog(
+          log(
             t("comment_hunter_log_comment_success", { index, total }),
             "success",
             linkUrl
           )
-          setResults((prev) => [
-            ...prev,
-            {
-              order,
-              postId: p.postId,
-              linkUrl,
-              commentText: text,
-              time: Date.now() / 1000
-            }
-          ])
+          if (live())
+            setResults((prev) => [
+              ...prev,
+              {
+                order,
+                postId: p.postId,
+                linkUrl,
+                commentText: text,
+                time: Date.now() / 1000
+              }
+            ])
         } catch (e) {
           failCount++
-          addLog(
+          failMsg = errMsg(e)
+          log(
             t("comment_hunter_log_comment_failed", {
               index,
               total,
@@ -321,14 +336,31 @@ export const useCommentHunter = () => {
           )
         }
 
-        setProgress({ done: doneCount, fail: failCount, total, current: index })
+        report({ done: doneCount, fail: failCount, total, current: index })
 
-        if (i < postsToRun.length - 1 && !abortRef.current) {
-          await delayWithCountdown(randomDelayMs(delayMin, delayMax))
+        // Facebook limits / blocks the account, or too many failures in a row: stop the job
+        if (failMsg !== null) {
+          consecutiveFails++
+          if (isBlockedMessage(failMsg)) {
+            haltMsg = t("comment_hunter_log_stopped_blocked")
+            break
+          }
+          if (stopAfterErrors > 0 && consecutiveFails >= stopAfterErrors) {
+            haltMsg = t("comment_hunter_log_stopped_consecutive_errors", { count: consecutiveFails })
+            break
+          }
+        }
+
+        if (i < postsToRun.length - 1 && !token.aborted) {
+          await delayWithCountdown(randomDelayMs(delayMin, delayMax), token)
         }
       }
 
-      addLog(
+      if (!live()) return
+      // finished: a later Stop has nothing to wait for
+      token.aborted = true
+      if (haltMsg) log(haltMsg, "error")
+      log(
         t("comment_hunter_log_finished", { done: doneCount, total }),
         doneCount === total ? "success" : "info"
       )
@@ -338,11 +370,15 @@ export const useCommentHunter = () => {
     [addLog, delayWithCountdown, errMsg, t]
   )
 
+  /** The job finishes the request in flight, then state becomes "done" */
   const stop = useCallback(() => {
-    abortRef.current = true
+    runRef.current.aborted = true
   }, [])
 
   const reset = useCallback(() => {
+    runRef.current.aborted = true
+    // detach the old run: whatever it still finishes no longer reaches this screen
+    runRef.current = { aborted: true }
     setState("idle")
     setSearchStatus("")
     setPosts([])
@@ -352,7 +388,6 @@ export const useCommentHunter = () => {
     setResults([])
     setProgress(EMPTY_PROGRESS)
     setImages([])
-    abortRef.current = false
   }, [])
 
   return {

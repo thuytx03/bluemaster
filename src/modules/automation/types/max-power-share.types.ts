@@ -50,6 +50,8 @@ export interface MaxPowerShareConfig {
   /** Rest after every N successful groups (0 = never) */
   restAfterGroups: number
   restMinutes: number
+  /** Stop after this many failed shares in a row (0 = never; omitted = DEFAULT_MAX_CONSECUTIVE_FAILS) */
+  stopAfterErrors?: number
 }
 
 export interface ShareLog {

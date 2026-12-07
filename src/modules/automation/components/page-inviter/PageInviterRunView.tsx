@@ -1,6 +1,9 @@
-import { CheckCircle2, Download, Pause, Play, RotateCcw, Send, Square, XCircle } from "lucide-react"
+import { CheckCircle2, Send, XCircle } from "lucide-react"
 import { useTranslation } from "react-i18next"
 
+import { RunControls } from "src/modules/automation/components/shared/RunControls"
+import { RunLogList } from "src/modules/automation/components/shared/RunLogList"
+import { RunStats } from "src/modules/automation/components/shared/RunStats"
 import type {
   InviteLog,
   PageInviterConfig,
@@ -11,13 +14,10 @@ import type {
 import { formatTime } from "src/modules/automation/utils/page-inviter.util"
 import {
   Badge,
-  Button,
   Callout,
-  EmptyState,
   LabelTip,
   Progress,
   Spinner,
-  StatTile,
   Surface
 } from "src/modules/shared/ui"
 import { exportToCSV } from "src/utils/export.util"
@@ -95,11 +95,13 @@ export function PageInviterRunView({
         <Progress value={pct} size="md" tone={isDone ? "success" : "brand"} striped={runState === "running"} />
       </Surface>
 
-      <div className="bm-grid bm-grid-cols-3 bm-gap-2">
-        <StatTile size="sm" tone="success" icon={<Send size={14} />} label={lt("page_inviter_stat_sent")} value={progress.sent} />
-        <StatTile size="sm" tone="danger" icon={<XCircle size={14} />} label={lt("page_inviter_stat_failed")} value={progress.failedBatches} />
-        <StatTile size="sm" tone={cap && progress.today >= cap ? "warning" : "info"} label={lt("page_inviter_stat_today")} value={`${progress.today}${cap ? `/${cap}` : ""}`} />
-      </div>
+      <RunStats
+        items={[
+          { tone: "success", icon: <Send size={14} />, label: lt("page_inviter_stat_sent"), value: progress.sent },
+          { tone: "danger", icon: <XCircle size={14} />, label: lt("page_inviter_stat_failed"), value: progress.failedBatches },
+          { tone: cap && progress.today >= cap ? "warning" : "info", label: lt("page_inviter_stat_today"), value: `${progress.today}${cap ? `/${cap}` : ""}` }
+        ]}
+      />
 
       {!isDone && <Callout tone="info" compact>{t("page_inviter_keep_open")}</Callout>}
 
@@ -107,63 +109,41 @@ export function PageInviterRunView({
         <Callout tone="danger" compact>{t("page_inviter_blocked_advice")}</Callout>
       )}
 
-      <div className="bm-flex bm-items-center bm-justify-between">
-        <span className="bm-text-[12px] bm-font-medium bm-text-fg-muted">{t("page_inviter_log_title")}</span>
-        <Button size="xs" variant="outline" icon={<Download size={13} />} disabled={!logs.length} onClick={handleExport}>
-          CSV
-        </Button>
-      </div>
-      <div className="bm-max-h-[360px] bm-overflow-y-auto bm-rounded-xl bm-border bm-border-line">
-        {logs.length === 0 ? (
-          <EmptyState compact title={t("page_inviter_log_empty")} />
-        ) : (
-          <ul className="bm-divide-y bm-divide-line">
-            {logs.map((log, i) => (
-              <li key={i} className={log.ok ? "bm-bg-success-soft/30" : "bm-bg-danger-soft/30"}>
-                <div className="bm-flex bm-items-start bm-gap-2 bm-px-2.5 bm-py-2">
-                  {log.ok ? (
-                    <CheckCircle2 size={14} className="bm-mt-0.5 bm-shrink-0 bm-text-success" />
-                  ) : (
-                    <XCircle size={14} className="bm-mt-0.5 bm-shrink-0 bm-text-danger" />
-                  )}
-                  <div className="bm-min-w-0 bm-flex-1">
-                    <div className="bm-text-[12px] bm-text-fg">{log.msg}</div>
-                    {log.invitees.length > 0 && (
-                      <div className="bm-line-clamp-2 bm-text-[11px] bm-text-fg-muted">{log.invitees.join(", ")}</div>
-                    )}
-                    <div className="bm-text-[10.5px] bm-text-fg-subtle">
-                      {formatTime(log.ts)} · {log.pageName}{" "}
-                      <Badge size="xs" tone="outline">{log.engine.toUpperCase()}</Badge>
-                    </div>
-                  </div>
-                </div>
-              </li>
-            ))}
-          </ul>
+      <RunLogList
+        logs={logs}
+        isOk={(log) => log.ok}
+        emptyTitle={t("page_inviter_log_empty")}
+        onExport={handleExport}
+        header={<span className="bm-text-[12px] bm-font-medium bm-text-fg-muted">{t("page_inviter_log_title")}</span>}
+        renderLog={(log) => (
+          <>
+            <div className="bm-text-[12px] bm-text-fg">{log.msg}</div>
+            {log.invitees.length > 0 && (
+              <div className="bm-line-clamp-2 bm-text-[11px] bm-text-fg-muted">{log.invitees.join(", ")}</div>
+            )}
+            <div className="bm-text-[10.5px] bm-text-fg-subtle">
+              {formatTime(log.ts)} · {log.pageName}{" "}
+              <Badge size="xs" tone="outline">{log.engine.toUpperCase()}</Badge>
+            </div>
+          </>
         )}
-      </div>
+      />
 
-      <div className="bm-sticky bm-bottom-2 bm-z-10 bm-flex bm-flex-wrap bm-items-center bm-gap-2 bm-rounded-xl bm-border bm-border-line bm-bg-surface bm-px-3 bm-py-2.5 bm-shadow-sm">
-        {runState === "running" && (
-          <Button size="sm" variant="outline" icon={<Pause size={14} />} onClick={onPause}>
-            {t("page_inviter_button_pause")}
-          </Button>
-        )}
-        {runState === "paused" && (
-          <Button size="sm" variant="outline" icon={<Play size={14} />} onClick={onResume}>
-            {t("page_inviter_button_resume")}
-          </Button>
-        )}
-        {!isDone ? (
-          <Button size="sm" variant="danger" icon={<Square size={14} />} onClick={onStop}>
-            {t("page_inviter_button_stop")}
-          </Button>
-        ) : (
-          <Button size="sm" icon={<RotateCcw size={14} />} onClick={onReset}>
-            {t("page_inviter_button_back")}
-          </Button>
-        )}
-      </div>
+      <RunControls
+        sticky
+        isRunning={runState === "running"}
+        isPaused={runState === "paused"}
+        onPause={onPause}
+        onResume={onResume}
+        onStop={onStop}
+        onBack={onReset}
+        labels={{
+          pause: t("page_inviter_button_pause"),
+          resume: t("page_inviter_button_resume"),
+          stop: t("page_inviter_button_stop"),
+          back: t("page_inviter_button_back")
+        }}
+      />
     </div>
   )
 }

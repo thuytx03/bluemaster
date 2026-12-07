@@ -1,10 +1,29 @@
 import { ImagePlus, X } from "lucide-react"
 import { useRef } from "react"
 import { useTranslation } from "react-i18next"
+import { toast } from "sonner"
 
 import type { CkImage } from "src/modules/automation/types/comment-hunter.types"
 import { readImageFiles } from "src/modules/automation/utils/comment-hunter.util"
 import { Button, IconButton } from "src/modules/shared/ui"
+
+const READ_TIMEOUT_MS = 15_000
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error("timeout")), ms)
+    p.then(
+      (v) => {
+        clearTimeout(timer)
+        resolve(v)
+      },
+      (e) => {
+        clearTimeout(timer)
+        reject(e)
+      }
+    )
+  })
+}
 
 /** Image picker of the source Step 2: each post gets one random image from the list. */
 export function ImageAttachments({
@@ -21,10 +40,24 @@ export function ImageAttachments({
 
   const handleAddImages = (files: FileList | null) => {
     if (!files?.length) return
-    void readImageFiles(files).then((loaded) =>
-      setImages((prev) => [...prev, ...loaded])
-    )
+    const all = Array.from(files)
+    const picked = all.filter((f) => f.type.startsWith("image/"))
     if (fileInputRef.current) fileInputRef.current.value = ""
+    if (picked.length < all.length)
+      toast.error(t("comment_hunter_toast_not_image"))
+    if (!picked.length) return
+    // One read per file so a bad file neither blocks nor drops the others;
+    // the reader has no error handler, so a timeout stands in for it
+    void Promise.allSettled(
+      picked.map((file) => withTimeout(readImageFiles([file]), READ_TIMEOUT_MS))
+    ).then((settled) => {
+      const loaded = settled.flatMap((r) =>
+        r.status === "fulfilled" ? r.value : []
+      )
+      if (loaded.length < picked.length)
+        toast.error(t("comment_hunter_toast_image_read_failed"))
+      if (loaded.length) setImages((prev) => [...prev, ...loaded])
+    })
   }
 
   return (
