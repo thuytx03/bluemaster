@@ -20,13 +20,14 @@ import type {
   CleanerStopReason,
   CleanerThread
 } from "src/modules/content/types/message-cleaner.types"
-import { saveConversationFileConfirmed } from "src/modules/content/utils/download-messages.util"
+import { BACKUP_TOO_LARGE, saveConversationFileConfirmed } from "src/modules/content/utils/download-messages.util"
 import { mergeThreadLists } from "src/modules/content/utils/message-cleaner.util"
 import {
   actOnChat,
   isMessagesPage,
   pinDialogOpen,
-  scanChatList
+  scanChatList,
+  viewingArchived
 } from "src/modules/content/utils/messenger-dom.util"
 import { useFacebook } from "src/modules/facebook/hooks/useFacebookSession"
 import { delay, randomInt } from "src/utils/common.util"
@@ -41,6 +42,14 @@ interface RunToken {
   aborted: boolean
 }
 
+/** Which page / chat list is on screen (Messenger switches lists without changing the URL) */
+export interface MessengerView {
+  onMessagesPage: boolean
+  archived: boolean
+}
+
+const readView = (): MessengerView => ({ onMessagesPage: isMessagesPage(), archived: isMessagesPage() && viewingArchived() })
+
 /** Last config read in this page: reopening the tool renders at once */
 let cachedConfig: CleanerConfig | null = null
 
@@ -51,6 +60,8 @@ export function useMessageCleaner() {
   const [config, setConfigState] = useState<CleanerConfig | null>(cachedConfig)
   const [threads, setThreads] = useState<CleanerThread[]>([])
   const [loading, setLoading] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState(false)
+  const [view, setView] = useState<MessengerView>(readView)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [runState, setRunState] = useState<CleanerRunState>("idle")
   const [progress, setProgress] = useState<CleanerProgress>(EMPTY_PROGRESS)
@@ -61,9 +72,25 @@ export function useMessageCleaner() {
 
   const pausedRef = useRef(false)
   const runRef = useRef<RunToken>({ aborted: true })
+  const loadRef = useRef<RunToken>({ aborted: true })
 
-  // Leaving the tool stops the run
-  useEffect(() => () => void (runRef.current.aborted = true), [])
+  // Leaving the tool stops the run and the list loading
+  useEffect(
+    () => () => {
+      runRef.current.aborted = true
+      loadRef.current.aborted = true
+    },
+    []
+  )
+
+  // follow the list the user opens on the page (main / Archived chats)
+  useEffect(() => {
+    const id = setInterval(() => {
+      const next = readView()
+      setView((prev) => (prev.onMessagesPage === next.onMessagesPage && prev.archived === next.archived ? prev : next))
+    }, 1000)
+    return () => clearInterval(id)
+  }, [])
 
   useEffect(() => {
     getCleanerConfig().then((c) => {
@@ -92,29 +119,50 @@ export function useMessageCleaner() {
   const loadThreads = useCallback(async () => {
     const uid = profile?.uid
     if (!uid) return
+    loadRef.current.aborted = true
+    const token: RunToken = { aborted: false }
+    loadRef.current = token
+    const live = () => loadRef.current === token
+    const shouldStop = () => token.aborted
+    let failed = false
+    const onError = () => void (failed = true)
+    setLoadError(false)
     setLoading(t("message_cleaner_loading_api", { count: 0 }))
     const fallbacks = {
       participant: t("download_messages_tool_default_participant_name"),
       oneToOne: t("download_messages_tool_type_personal"),
       group: t("download_messages_tool_type_group")
     }
-    const onProgress = (n: number) => setLoading(t("message_cleaner_loading_api", { count: n }))
-    const inbox = await fetchAllMessageThreads(uid, fallbacks, { onProgress }).catch(() => [] as CleanerThread[])
+    const onProgress = (n: number) => live() && setLoading(t("message_cleaner_loading_api", { count: n }))
+    // a failing page keeps what was read so far, and the list says it may be incomplete
+    const inbox = await fetchAllMessageThreads(uid, fallbacks, { onProgress, shouldStop, onError }).catch(() => {
+      failed = true
+      return [] as CleanerThread[]
+    })
     // archived chats too, so they keep their real names and can be deleted from the Archived view
-    const archived = await fetchAllMessageThreads(uid, fallbacks, { tag: "ARCHIVED", onProgress: (n) => onProgress(inbox.length + n) }).catch(
-      () => [] as CleanerThread[]
-    )
-    const api = [...inbox, ...archived.filter((a) => !inbox.some((i) => i.id === a.id))]
+    const archived = await fetchAllMessageThreads(uid, fallbacks, {
+      tag: "ARCHIVED",
+      onProgress: (n) => onProgress(inbox.length + n),
+      shouldStop,
+      onError
+    }).catch(() => {
+      failed = true
+      return [] as CleanerThread[]
+    })
+    const inboxIds = new Set(inbox.map((i) => i.id))
+    const api = [...inbox, ...archived.filter((a) => !inboxIds.has(a.id))]
     let page: CleanerThread[] = []
-    if (isMessagesPage() && !document.hidden) {
-      setLoading(t("message_cleaner_loading_page", { count: 0 }))
+    if (!token.aborted && isMessagesPage() && !document.hidden) {
+      if (live()) setLoading(t("message_cleaner_loading_page", { count: 0 }))
       page =
         (await scanChatList({
-          isAborted: () => false,
-          onProgress: (n) => setLoading(t("message_cleaner_loading_page", { count: n }))
+          isAborted: shouldStop,
+          onProgress: (n) => live() && setLoading(t("message_cleaner_loading_page", { count: n }))
         })) ?? []
     }
+    if (!live()) return
     setThreads(mergeThreadLists(api, page))
+    setLoadError(failed)
     setLoading(null)
   }, [profile?.uid, t])
 
@@ -188,13 +236,14 @@ export function useMessageCleaner() {
           }
           // the chat is only touched once Chrome confirms the file is saved
           if (live()) setStatusMsg(t("message_cleaner_status_saving", { name }))
-          const saved = await saveConversationFileConfirmed(thread, messages, viewer, t).then(
-            () => true,
-            () => false
+          const saveError = await saveConversationFileConfirmed(thread, messages, viewer, t).then(
+            () => null,
+            (e: unknown) => (e instanceof Error ? e.message : "error")
           )
           if (token.aborted) break
-          if (!saved) {
-            pushLog({ threadId: thread.id, threadName: name, ok: false, backedUp, msg: t("message_cleaner_log_backup_not_saved") })
+          if (saveError) {
+            const msg = saveError === BACKUP_TOO_LARGE ? t("message_cleaner_log_backup_too_large") : t("message_cleaner_log_backup_not_saved")
+            pushLog({ threadId: thread.id, threadName: name, ok: false, backedUp, msg })
             failed++
             consecutiveFails++
             if (live()) setProgress((p) => ({ ...p, done: i + 1, failed }))
@@ -205,6 +254,8 @@ export function useMessageCleaner() {
             continue
           }
           backedUp = true
+          // a pause pressed during the backup holds before the chat is touched
+          if (!(await waitWhilePaused(signals))) break
         }
 
         // 2. archive / delete through the chat's menu (waits while the tab is hidden)
@@ -230,7 +281,10 @@ export function useMessageCleaner() {
           await addCleanerHistory({ ts: Date.now(), threadId: thread.id, threadName: name, action: cfg.action, backedUp })
           pushLog({ threadId: thread.id, threadName: name, ok: true, backedUp, msg: t(`message_cleaner_log_${cfg.action}_ok`) })
           if (live()) {
-            setThreads((prev) => prev.filter((x) => x.id !== thread.id))
+            // an archived chat stays in the list (it can still be deleted from the Archived view)
+            setThreads((prev) =>
+              cfg.action === "archive" ? prev.map((x) => (x.id === thread.id ? { ...x, archived: true } : x)) : prev.filter((x) => x.id !== thread.id)
+            )
             setSelected((prev) => {
               const next = new Set(prev)
               next.delete(thread.id)
@@ -296,7 +350,9 @@ export function useMessageCleaner() {
     setConfig,
     threads,
     loading,
+    loadError,
     loadThreads,
+    view,
     selected,
     setSelected,
     todayCount,

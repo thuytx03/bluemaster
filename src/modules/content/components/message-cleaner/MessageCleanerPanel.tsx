@@ -7,8 +7,7 @@ import { CleanerHistory } from "src/modules/content/components/message-cleaner/C
 import { CleanerRunView } from "src/modules/content/components/message-cleaner/CleanerRunView"
 import { CleanerActionSection, CleanerStartSection } from "src/modules/content/components/message-cleaner/CleanerSettings"
 import { useMessageCleaner } from "src/modules/content/hooks/useMessageCleaner"
-import { filterCleanerThreads } from "src/modules/content/utils/message-cleaner.util"
-import { isMessagesPage } from "src/modules/content/utils/messenger-dom.util"
+import { filterCleanerThreads, splitByReach } from "src/modules/content/utils/message-cleaner.util"
 import { Spinner, Tabs } from "src/modules/shared/ui"
 
 export function MessageCleanerPanel() {
@@ -17,11 +16,15 @@ export function MessageCleanerPanel() {
   const [tab, setTab] = useState("run")
   const { config, setConfig } = cleaner
 
-  // the chats that will be processed: ticked, still matching the filters, not protected
-  const targets = useMemo(
-    () => (config ? filterCleanerThreads(cleaner.threads, config.filters, config.protectedIds).filter((x) => cleaner.selected.has(x.id)) : []),
-    [cleaner.threads, cleaner.selected, config]
-  )
+  // the chats that will be processed: ticked, still matching the filters, not protected,
+  // and in the chat list open on the page (main or Archived chats)
+  const reach = useMemo(() => {
+    const picked = config
+      ? filterCleanerThreads(cleaner.threads, config.filters, config.protectedIds).filter((x) => cleaner.selected.has(x.id))
+      : []
+    return splitByReach(picked, config?.action ?? "archive", cleaner.view.archived)
+  }, [cleaner.threads, cleaner.selected, config, cleaner.view.archived])
+  const targets = reach.reachable
 
   if (!config)
     return (
@@ -50,6 +53,7 @@ export function MessageCleanerPanel() {
         config={config}
         threads={cleaner.threads}
         loading={cleaner.loading}
+        loadError={cleaner.loadError}
         selected={cleaner.selected}
         onLoad={cleaner.loadThreads}
         onSelect={cleaner.setSelected}
@@ -60,7 +64,10 @@ export function MessageCleanerPanel() {
         config={config}
         targets={targets}
         todayCount={cleaner.todayCount}
-        onMessagesPage={isMessagesPage()}
+        onMessagesPage={cleaner.view.onMessagesPage}
+        viewingArchived={cleaner.view.archived}
+        otherListCount={reach.otherList.length}
+        alreadyArchivedCount={reach.alreadyArchived.length}
         onSafety={(safety) => setConfig((prev) => ({ ...prev, safety }))}
         onStart={() => cleaner.run(config, targets)}
       />

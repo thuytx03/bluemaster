@@ -30,7 +30,7 @@ const formatTimestamp = (ts?: string) => (ts ? new Date(parseInt(ts, 10)).toLoca
 const isSystemMessage = (msg: RawMessage) => msg.__typename === "GenericAdminTextMessage"
 
 /** Group-type filter accepts both GROUP and GROUP_THREAD; search matches name, type and participant names. */
-export function filterThreads(threads: MessageThread[], query: string, typeFilter: ThreadTypeFilter): MessageThread[] {
+export function filterThreads<T extends MessageThread>(threads: T[], query: string, typeFilter: ThreadTypeFilter): T[] {
   const trimmed = query.trim()
   const normalizedQuery = normalizeForSearch(trimmed)
   return threads.filter((thread) => {
@@ -194,6 +194,12 @@ const conversationBaseName = (thread: MessageThread, t: TFunction) => {
   return `Messenger_${cleanThreadName}_${new Date().toISOString().slice(0, 10)}`
 }
 
+/** The file travels to the background as a data URL in one message (Chrome caps messages at 64 MB) */
+const MAX_BACKUP_URL_LENGTH = 48 * 1024 * 1024
+
+/** Thrown by `saveConversationFileConfirmed` when a chat is too long to save in one file */
+export const BACKUP_TOO_LARGE = "backup_too_large"
+
 /**
  * Saves the conversation as an HTML file through chrome.downloads and
  * resolves only once Chrome reports the file complete (throws otherwise), so
@@ -208,6 +214,7 @@ export async function saveConversationFileConfirmed(
 ): Promise<void> {
   const html = generateHtmlContent(thread, messages, viewer, t)
   const url = await blobToBase64(new Blob([html], { type: "text/html;charset=utf-8" }))
+  if (url.length > MAX_BACKUP_URL_LENGTH) throw new Error(BACKUP_TOO_LARGE)
   await chromeUtils.downloadFile(
     { url, filename: `Bluemaster/Messenger/${conversationBaseName(thread, t)}_${thread.id}.html` },
     { waitUntilCompleted: true, retryCount: 1 }

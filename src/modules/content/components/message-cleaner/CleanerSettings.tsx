@@ -65,13 +65,30 @@ interface StartProps {
   targets: CleanerThread[]
   todayCount: number
   onMessagesPage: boolean
+  /** The "Archived chats" list is the one open on the page */
+  viewingArchived: boolean
+  /** Ticked chats that are in the other list (main / Archived) and will not be processed now */
+  otherListCount: number
+  /** Ticked chats that are already archived (archive skips them) */
+  alreadyArchivedCount: number
   disabled?: boolean
   onSafety: (safety: CleanerSafety) => void
   onStart: () => void
 }
 
 /** Step 3: summary, folded advanced settings, start (deleting asks to type the number of chats first). */
-export function CleanerStartSection({ config, targets, todayCount, onMessagesPage, disabled, onSafety, onStart }: StartProps) {
+export function CleanerStartSection({
+  config,
+  targets,
+  todayCount,
+  onMessagesPage,
+  viewingArchived,
+  otherListCount,
+  alreadyArchivedCount,
+  disabled,
+  onSafety,
+  onStart
+}: StartProps) {
   const { t } = useTranslation()
   const lt = useLt()
   const [confirmOpen, setConfirmOpen] = useState(false)
@@ -79,9 +96,10 @@ export function CleanerStartSection({ config, targets, todayCount, onMessagesPag
   const { safety } = config
 
   const remaining = safety.dailyCap > 0 ? Math.max(0, safety.dailyCap - todayCount) : Infinity
-  const count = Math.min(targets.length, remaining)
   const capReached = remaining === 0
+  // encrypted chats cannot be backed up: with backup on they are skipped, not processed
   const e2eeSkipped = config.backup ? targets.filter((x) => x.e2ee).length : 0
+  const count = Math.min(targets.length - e2eeSkipped, remaining)
 
   const num = (k: keyof CleanerSafety, min: number, max: number, suffix?: string) => (
     <NumberInput
@@ -138,6 +156,16 @@ export function CleanerStartSection({ config, targets, todayCount, onMessagesPag
           {t("message_cleaner_need_messages_page")}
         </Callout>
       )}
+      {onMessagesPage && otherListCount > 0 && (
+        <Callout tone="warning" compact>
+          {t(viewingArchived ? "message_cleaner_other_list_main" : "message_cleaner_other_list_archived", { count: otherListCount })}
+        </Callout>
+      )}
+      {alreadyArchivedCount > 0 && (
+        <Callout tone="info" compact>
+          {t("message_cleaner_already_archived", { count: alreadyArchivedCount })}
+        </Callout>
+      )}
       {e2eeSkipped > 0 && <Callout tone="info" compact>{t("message_cleaner_e2ee_skipped", { count: e2eeSkipped })}</Callout>}
       {capReached && <Callout tone="danger" compact>{t("message_cleaner_daily_cap_reached")}</Callout>}
 
@@ -150,7 +178,7 @@ export function CleanerStartSection({ config, targets, todayCount, onMessagesPag
           onClick={start}>
           {t(config.action === "delete" ? "message_cleaner_start_delete" : "message_cleaner_start_archive", { count })}
         </Button>
-        {!targets.length && <div className="bm-text-center bm-text-[11px] bm-text-fg-subtle">{t("message_cleaner_hint_select")}</div>}
+        {!targets.length && !otherListCount && !alreadyArchivedCount && <div className="bm-text-center bm-text-[11px] bm-text-fg-subtle">{t("message_cleaner_hint_select")}</div>}
       </div>
 
       <Modal

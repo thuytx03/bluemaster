@@ -9,7 +9,10 @@ import type { MessageThread } from "src/modules/content/types/download-messages.
 /** Archive is reversible (the chat moves to Archived); delete is not */
 export type CleanerAction = "archive" | "delete"
 
-export type CleanerThread = MessageThread
+export type CleanerThread = MessageThread & {
+  /** Read from the Messenger page only: 1:1 or group is not known */
+  typeUnknown?: boolean
+}
 
 export type ThreadAgeFilter = "any" | "30" | "90" | "180" | "365"
 

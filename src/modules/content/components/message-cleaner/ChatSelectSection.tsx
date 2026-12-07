@@ -9,6 +9,7 @@ import {
   Avatar,
   Badge,
   Button,
+  Callout,
   Checkbox,
   cn,
   Disclosure,
@@ -24,6 +25,8 @@ interface Props {
   config: CleanerConfig
   threads: CleanerThread[]
   loading: string | null
+  /** Facebook stopped answering part-way: the list may be incomplete */
+  loadError?: boolean
   selected: Set<string>
   disabled?: boolean
   onLoad: () => void
@@ -32,7 +35,7 @@ interface Props {
 }
 
 /** Step 1: load the chats, filter them, tick the ones to archive / delete, protect the ones never to touch. */
-export function ChatSelectSection({ config, threads, loading, selected, disabled, onLoad, onSelect, onConfig }: Props) {
+export function ChatSelectSection({ config, threads, loading, loadError, selected, disabled, onLoad, onSelect, onConfig }: Props) {
   const { t } = useTranslation()
   const lt = (key: string) => <LabelTip tip={t(`${key}_tip`)}>{t(key)}</LabelTip>
   const { filters, protectedIds } = config
@@ -185,6 +188,12 @@ export function ChatSelectSection({ config, threads, loading, selected, disabled
         </div>
         <div className="bm-text-[11px] bm-text-fg-subtle">{t("message_cleaner_filters_note")}</div>
       </Disclosure>
+
+      {loadError && !loading && (
+        <Callout tone="warning" compact>
+          {t("message_cleaner_load_partial")}
+        </Callout>
+      )}
 
       {loading ? (
         <div className="bm-flex bm-items-center bm-justify-center bm-gap-2 bm-py-4 bm-text-[12px] bm-text-fg-muted">

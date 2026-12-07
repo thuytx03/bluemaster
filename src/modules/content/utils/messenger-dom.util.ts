@@ -27,10 +27,22 @@ export const isMessagesPage = () => location.pathname.startsWith("/messages")
 
 export const threadIdFromHref = (href: string | null) => href?.match(THREAD_HREF)?.[1] ?? null
 
+/** Rendered and inside the viewport (Messenger slides the list it hides off-screen to the left) */
 const isShown = (el: HTMLElement) => {
   const r = el.getBoundingClientRect()
-  return r.width > 0 && r.height > 0 && getComputedStyle(el).visibility !== "hidden"
+  return r.width > 0 && r.height > 0 && r.right > 0 && r.left < innerWidth && getComputedStyle(el).visibility !== "hidden"
 }
+
+const ARCHIVED_TITLES = new Set(["doan chat da luu tru", "archived chats"])
+
+/**
+ * The "Archived chats" list is the one on screen. Messenger keeps the main list
+ * mounted and slides it off-screen, so the visible title tells which one is shown.
+ */
+export const viewingArchived = () =>
+  Array.from(document.querySelectorAll<HTMLElement>('h1, h2, [role="heading"]')).some(
+    (h) => ARCHIVED_TITLES.has(norm(h.innerText)) && isShown(h)
+  )
 
 /**
  * The chat list on screen. Messenger keeps the main list mounted when another
@@ -113,6 +125,7 @@ export async function scanChatList(opts: {
 }): Promise<CleanerThread[] | null> {
   const grid = chatGrid()
   if (!grid) return null
+  const archived = viewingArchived()
   scrollToTop(grid)
   await delay(800)
   const found = new Map<string, CleanerThread>()
@@ -121,16 +134,22 @@ export async function scanChatList(opts: {
       const href = a.getAttribute("href") ?? ""
       const id = threadIdFromHref(href)
       if (!id || found.has(id)) continue
-      const lines = (a.innerText || "").split("\n").map((l) => l.trim()).filter(Boolean)
+      // text spans: name, then the preview pieces (the "Active now" badge is not one of them)
+      const texts = Array.from(a.querySelectorAll<HTMLElement>('span[dir="auto"]'))
+        .map((s) => s.innerText.replace(/\s+/g, " ").trim())
+        .filter((x) => x && x !== "·")
       found.set(id, {
         id,
-        name: lines[0] ?? id,
+        name: texts[0] ?? id,
         messagesCount: 0,
+        // the list does not tell a 1:1 chat from a group: the type filters leave these out
         threadType: "ONE_TO_ONE",
+        typeUnknown: true,
         image: a.querySelector("img")?.getAttribute("src") ?? null,
         participants: [],
-        snippet: lines.slice(1).join(" · "),
-        e2ee: href.includes("/e2ee/")
+        snippet: texts.slice(1).join(" · "),
+        e2ee: href.includes("/e2ee/"),
+        archived
       })
     }
     opts.onProgress?.(found.size)

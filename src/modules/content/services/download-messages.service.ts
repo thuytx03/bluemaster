@@ -113,6 +113,7 @@ export async function fetchMessageThreads(uid: string, fallbacks: ThreadNameFall
 /**
  * Every thread the API lists in a folder (INBOX by default, or ARCHIVED; end-to-end
  * encrypted chats are not among them), paging back by last-activity time, up to `maxThreads`.
+ * With `onError`, a failing page ends the listing and the threads read so far are returned.
  */
 export async function fetchAllMessageThreads(
   uid: string,
@@ -121,14 +122,28 @@ export async function fetchAllMessageThreads(
     maxThreads = 2000,
     tag = "INBOX",
     onProgress,
-    shouldStop
-  }: { maxThreads?: number; tag?: "INBOX" | "ARCHIVED"; onProgress?: (count: number) => void; shouldStop?: () => boolean } = {}
+    shouldStop,
+    onError
+  }: {
+    maxThreads?: number
+    tag?: "INBOX" | "ARCHIVED"
+    onProgress?: (count: number) => void
+    shouldStop?: () => boolean
+    onError?: (error: unknown) => void
+  } = {}
 ): Promise<MessageThread[]> {
   const all = new Map<string, MessageThread>()
   let before: number | null = null
   for (;;) {
     if (all.size >= maxThreads || shouldStop?.()) break
-    const page = await fetchThreadsPage(uid, before, tag)
+    let page: RawThread[]
+    try {
+      page = await fetchThreadsPage(uid, before, tag)
+    } catch (error) {
+      if (!onError) throw error
+      onError(error)
+      break
+    }
     if (!page.length) break
     for (const node of page) {
       const thread = formatThread(node, uid, fallbacks)

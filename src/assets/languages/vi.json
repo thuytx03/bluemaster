@@ -2020,5 +2020,10 @@
     "message_cleaner_status_wait_pin": "Facebook đang hỏi mã PIN để khôi phục đoạn chat mã hoá: danh sách không tải thêm đoạn chat cũ cho tới khi bạn nhập mã PIN trên trang. Tool sẽ tự chạy tiếp…",
     "message_cleaner_archived_badge": "Đã lưu trữ",
     "message_cleaner_log_backup_not_saved": "Không lưu được file sao lưu, bỏ qua (không xoá)",
-    "message_cleaner_status_saving": "Đang lưu file sao lưu của {{name}}…"
+    "message_cleaner_status_saving": "Đang lưu file sao lưu của {{name}}…",
+    "message_cleaner_load_partial": "Facebook ngừng trả lời giữa chừng nên danh sách có thể chưa đủ. Bấm Tải lại để thử lại.",
+    "message_cleaner_other_list_archived": "{{count}} đoạn chat đã chọn nằm trong mục Đã lưu trữ nên chưa được xử lý lần này. Muốn xoá chúng thì mở \"Đoạn chat đã lưu trữ\" trên trang (menu ⋯ cạnh chữ Đoạn chat) rồi bấm bắt đầu.",
+    "message_cleaner_other_list_main": "Trang đang mở mục Đã lưu trữ: {{count}} đoạn chat đã chọn nằm ở danh sách chính nên chưa được xử lý lần này. Bấm mũi tên quay lại trên trang để xử lý chúng.",
+    "message_cleaner_already_archived": "{{count}} đoạn chat đã chọn đã được lưu trữ từ trước nên sẽ bị bỏ qua.",
+    "message_cleaner_log_backup_too_large": "Đoạn chat quá dài để lưu thành một file, bỏ qua (không xoá)"
 }
