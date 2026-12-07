@@ -1,4 +1,4 @@
-import { getFromLocalStorageWithExpiry, saveToLocalStorageWithExpiry } from 'src/utils/storage.util';
+import { getCached, setCached, updateCached } from 'src/utils/storage.util';
 import { useTranslation } from 'react-i18next';
 import { useCallback, useState } from 'react';
 import { CACHE_TIME, getMyUid } from 'src/modules/facebook/services/fb-graphql.service';
@@ -36,7 +36,7 @@ export const useFriendRequests = () => {
 
                 if (cursor === null && !accumulate && !forceRefresh) {
                     const cacheKey = `fb_friend_requests_${uid}`;
-                    const cached = getFromLocalStorageWithExpiry<{ requests: FriendRequest[]; totalCount: number }>(cacheKey);
+                    const cached = await getCached<{ requests: FriendRequest[]; totalCount: number }>(cacheKey);
                     if (cached) {
                         setFriendRequests(cached.requests);
                         setFriendRequestsTotalCount(cached.totalCount ?? cached.requests.length);
@@ -71,7 +71,7 @@ export const useFriendRequests = () => {
                 });
 
                 if (result.completed) {
-                    saveToLocalStorageWithExpiry(
+                    void setCached(
                         `fb_friend_requests_${uid}`,
                         { requests: result.requests, totalCount: result.requests.length },
                         CACHE_TIME.ONE_DAY,
@@ -90,15 +90,11 @@ export const useFriendRequests = () => {
     );
 
     const removeRequestLocally = (uid: string, id: string) => {
-        setFriendRequests((prev) => {
-            const updated = prev.filter((r) => r.id !== id);
-            saveToLocalStorageWithExpiry(
-                `fb_friend_requests_${uid}`,
-                { requests: updated, totalCount: Math.max(0, updated.length) },
-                CACHE_TIME.ONE_DAY,
-            );
-            return updated;
-        });
+        setFriendRequests((prev) => prev.filter((r) => r.id !== id));
+        void updateCached<{ requests: FriendRequest[]; totalCount: number }>(`fb_friend_requests_${uid}`, (cached) => ({
+            requests: cached.requests.filter((r) => r.id !== id),
+            totalCount: Math.max(0, cached.totalCount - 1),
+        }));
         setFriendRequestsTotalCount((prev) => Math.max(0, prev - 1));
     };
 

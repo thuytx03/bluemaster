@@ -32,6 +32,7 @@ import {
   scheduleVersionCheckAlarm,
   VERSION_CHECK_ALARM
 } from "src/modules/shared/services/version-check.service"
+import { sweepExpiredCache } from "src/utils/storage.util"
 import {
   downloadFileWithChromeApi,
   downloadForbiddenMediaWithChromeApi
@@ -131,6 +132,7 @@ chrome.runtime.onInstalled.addListener(async () => {
 chrome.runtime.onStartup.addListener(() => {
   scheduleVersionCheckAlarm()
   runVersionCheck()
+  sweepExpiredCache().catch(() => undefined)
 })
 
 chrome.alarms.onAlarm.addListener((alarm) => {

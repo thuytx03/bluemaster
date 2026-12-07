@@ -1,10 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react"
 
-import {
-  getFromLocalStorageWithExpiry,
-  removeFromLocalStorage,
-  saveToLocalStorageWithExpiry
-} from "src/utils/storage.util"
+import { getCached, removeCached, setCached, updateCached } from "src/utils/storage.util"
 
 export type ListLoadState = "idle" | "loading" | "success" | "error"
 
@@ -82,7 +78,7 @@ export function usePagedCachedList<T extends { id: string }>(
 
         const cacheKey = cfg.cacheKey(uid)
         if (!forceRefresh && !accumulate && cursor === null) {
-          const cached = getFromLocalStorageWithExpiry<T[]>(cacheKey)
+          const cached = await getCached<T[]>(cacheKey)
           if (cached !== null) {
             setItems(cached)
             setState("success")
@@ -101,7 +97,7 @@ export function usePagedCachedList<T extends { id: string }>(
           }
         })
         if (result.completed) {
-          saveToLocalStorageWithExpiry(cacheKey, result.items, cfg.ttl)
+          void setCached(cacheKey, result.items, cfg.ttl)
         }
         setState("success")
       } catch (err) {
@@ -122,22 +118,14 @@ export function usePagedCachedList<T extends { id: string }>(
     const cfg = configRef.current
     const uid = cfg.getUid()
     if (!uid) return
-    const cacheKey = cfg.cacheKey(uid)
-    const cached = getFromLocalStorageWithExpiry<T[]>(cacheKey)
-    if (cached) {
-      saveToLocalStorageWithExpiry(
-        cacheKey,
-        cached.filter((item) => item.id !== id),
-        cfg.ttl
-      )
-    }
+    void updateCached<T[]>(cfg.cacheKey(uid), (cached) => cached.filter((item) => item.id !== id))
   }, [])
 
   /** Forget the cached list so the next load fetches again. */
   const invalidateCache = useCallback(() => {
     const cfg = configRef.current
     const uid = cfg.getUid()
-    if (uid) removeFromLocalStorage(cfg.cacheKey(uid))
+    if (uid) void removeCached(cfg.cacheKey(uid))
   }, [])
 
   return {

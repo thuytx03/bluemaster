@@ -5,11 +5,7 @@ import { useTranslation } from 'react-i18next';
 import friendsService from 'src/modules/account/services/friends.service';
 import { ListPage, usePagedCachedList } from 'src/modules/account/hooks/usePagedCachedList';
 import type { BlockedUser, BlockeesPage, Friend, RestrictedUser } from 'src/modules/account/types/friends.types';
-import {
-    getFromLocalStorageWithExpiry,
-    removeFromLocalStorage,
-    saveToLocalStorageWithExpiry,
-} from 'src/utils/storage.util';
+import { getCached, removeCached, setCached, updateCached } from 'src/utils/storage.util';
 
 export const useFriends = () => {
     const { t } = useTranslation();
@@ -86,7 +82,7 @@ export const useFriends = () => {
 
                 const cacheKey = `fb_friends_${uid}`;
                 if (!forceRefresh && !accumulate && cursor === null) {
-                    const cachedData = getFromLocalStorageWithExpiry<{ count: number; list: Friend[] }>(cacheKey);
+                    const cachedData = await getCached<{ count: number; list: Friend[] }>(cacheKey);
                     if (cachedData !== null) {
                         setFriends(cachedData.list);
                         setTotalCount(cachedData.count);
@@ -110,7 +106,7 @@ export const useFriends = () => {
                     },
                 );
                 if (result.complete) {
-                    saveToLocalStorageWithExpiry(cacheKey, { count, list: result.list }, CACHE_TIME.ONE_DAY);
+                    void setCached(cacheKey, { count, list: result.list }, CACHE_TIME.ONE_DAY);
                 }
                 setState('success');
             } catch (err) {
@@ -128,15 +124,10 @@ export const useFriends = () => {
         const success = await friendsService.unfriendUser(uid, id);
 
         if (success) {
-            const cacheKey = `fb_friends_${uid}`;
-            const cached = getFromLocalStorageWithExpiry<{ count: number; list: Friend[] }>(cacheKey);
-            if (cached) {
-                saveToLocalStorageWithExpiry(
-                    cacheKey,
-                    { count: Math.max(0, cached.count - 1), list: cached.list.filter((f) => f.id !== id) },
-                    CACHE_TIME.ONE_DAY,
-                );
-            }
+            void updateCached<{ count: number; list: Friend[] }>(`fb_friends_${uid}`, (cached) => ({
+                count: Math.max(0, cached.count - 1),
+                list: cached.list.filter((f) => f.id !== id),
+            }));
         }
         return success;
     };
@@ -148,16 +139,11 @@ export const useFriends = () => {
         const success = await friendsService.blockUser(uid, id);
 
         if (success) {
-            const cacheKey = `fb_friends_${uid}`;
-            const cached = getFromLocalStorageWithExpiry<{ count: number; list: Friend[] }>(cacheKey);
-            if (cached) {
-                saveToLocalStorageWithExpiry(
-                    cacheKey,
-                    { count: Math.max(0, cached.count - 1), list: cached.list.filter((f) => f.id !== id) },
-                    CACHE_TIME.ONE_DAY,
-                );
-            }
-            removeFromLocalStorage(`fb_blocked_users_${uid}`);
+            void updateCached<{ count: number; list: Friend[] }>(`fb_friends_${uid}`, (cached) => ({
+                count: Math.max(0, cached.count - 1),
+                list: cached.list.filter((f) => f.id !== id),
+            }));
+            void removeCached(`fb_blocked_users_${uid}`);
         }
         return success;
     };
@@ -170,7 +156,7 @@ export const useFriends = () => {
 
         if (success) {
             setBlockedUsers((prev) => prev.filter((u) => u.id !== id));
-            removeFromLocalStorage(`fb_blocked_users_${uid}`);
+            void removeCached(`fb_blocked_users_${uid}`);
         }
 
         return success;
@@ -200,7 +186,7 @@ export const useFriends = () => {
             } else {
                 setRestrictedUsers((prev) => prev.filter((u) => u.id !== id));
             }
-            removeFromLocalStorage(`fb_restricted_users_${uid}`);
+            void removeCached(`fb_restricted_users_${uid}`);
         }
 
         return success;
@@ -230,7 +216,7 @@ export const useFriends = () => {
             } else {
                 setMessageBlockedUsers((prev) => prev.filter((u) => u.id !== id));
             }
-            removeFromLocalStorage(`fb_message_blocked_users_${uid}`);
+            void removeCached(`fb_message_blocked_users_${uid}`);
         }
 
         return success;

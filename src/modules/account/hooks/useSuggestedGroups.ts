@@ -2,7 +2,7 @@ import { useCallback, useState } from 'react';
 
 import { CACHE_TIME } from 'src/modules/facebook/services/fb-graphql.service';
 import { useTranslation } from 'react-i18next';
-import { getFromLocalStorageWithExpiry, saveToLocalStorageWithExpiry } from 'src/utils/storage.util';
+import { getCached, setCached, updateCached } from 'src/utils/storage.util';
 import { useFacebook } from 'src/modules/facebook/hooks/useFacebookSession';
 import groupsService from 'src/modules/account/services/groups.service';
 import { SuggestedGroup } from 'src/modules/account/types/groups.types';
@@ -42,7 +42,7 @@ export const useSuggestedGroups = () => {
 
                 const cacheKey = `fb_suggested_groups_${uid}`;
                 if (!forceRefresh && !accumulate && cursor === null) {
-                    const cachedData = getFromLocalStorageWithExpiry<SuggestedGroup[]>(cacheKey);
+                    const cachedData = await getCached<SuggestedGroup[]>(cacheKey);
                     if (cachedData !== null) {
                         setSuggestedGroups(cachedData);
                         setState('success');
@@ -61,7 +61,7 @@ export const useSuggestedGroups = () => {
                     },
                 });
                 if (result.completed) {
-                    saveToLocalStorageWithExpiry(cacheKey, result.items, CACHE_TIME.ONE_HOUR);
+                    void setCached(cacheKey, result.items, CACHE_TIME.ONE_HOUR);
                 }
                 setState('success');
             } catch (err) {
@@ -82,15 +82,9 @@ export const useSuggestedGroups = () => {
             if (success) {
                 setSuggestedGroups((prev) => prev.map((g) => (g.id === id ? { ...g, status: 'success' } : g)));
                 // Also update the cache
-                const cacheKey = `fb_suggested_groups_${myUid}`;
-                const cached = getFromLocalStorageWithExpiry<SuggestedGroup[]>(cacheKey);
-                if (cached) {
-                    saveToLocalStorageWithExpiry(
-                        cacheKey,
-                        cached.map((g) => (g.id === id ? { ...g, status: 'success' } : g)),
-                        CACHE_TIME.ONE_HOUR,
-                    );
-                }
+                void updateCached<SuggestedGroup[]>(`fb_suggested_groups_${myUid}`, (cached) =>
+                    cached.map((g) => (g.id === id ? { ...g, status: 'success' } : g)),
+                );
             }
             return success;
         } catch (err) {
