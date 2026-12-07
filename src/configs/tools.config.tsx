@@ -9,6 +9,7 @@ import {
   Link2,
   MessageSquareCode,
   MessageSquareText,
+  MessageSquareX,
   Pickaxe,
   Radar,
   Rss,
@@ -47,6 +48,7 @@ export type TToolKey =
   | "fb-auto-bot-comment"
   | "fb-feed-focus"
   | "fb-page-inviter"
+  | "fb-message-cleaner"
 
 export type TToolCategory =
   | "extract"
@@ -235,6 +237,16 @@ export const useTools = (): Tool[] => {
         description: t("nav_fb_download_messages_desc"),
         icon: <MessageSquareCode />,
         color: "bm-text-blue-500",
+        isNew: true
+      },
+      {
+        key: "fb-message-cleaner",
+        category: "content",
+        path: APP_ROUTES.FACEBOOK.MESSAGE_CLEANER,
+        label: t("fb_message_cleaner"),
+        description: t("nav_fb_message_cleaner_desc"),
+        icon: <MessageSquareX />,
+        color: "bm-text-rose-500",
         isNew: true
       },
       {

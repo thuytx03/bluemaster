@@ -8,7 +8,9 @@ import type {
   RawMessage,
   ThreadTypeFilter
 } from "src/modules/content/types/download-messages.types"
+import { chromeUtils } from "src/utils/chrome.util"
 import { exportToCSV, exportToExcel, exportToTXT } from "src/utils/export.util"
+import { blobToBase64 } from "src/utils/file.util"
 
 interface Viewer {
   uid: string
@@ -28,7 +30,7 @@ const formatTimestamp = (ts?: string) => (ts ? new Date(parseInt(ts, 10)).toLoca
 const isSystemMessage = (msg: RawMessage) => msg.__typename === "GenericAdminTextMessage"
 
 /** Group-type filter accepts both GROUP and GROUP_THREAD; search matches name, type and participant names. */
-export function filterThreads(threads: MessageThread[], query: string, typeFilter: ThreadTypeFilter): MessageThread[] {
+export function filterThreads<T extends MessageThread>(threads: T[], query: string, typeFilter: ThreadTypeFilter): T[] {
   const trimmed = query.trim()
   const normalizedQuery = normalizeForSearch(trimmed)
   return threads.filter((thread) => {
@@ -184,6 +186,41 @@ export function generateHtmlContent(thread: MessageThread, messages: RawMessage[
 </html>`
 }
 
+const conversationBaseName = (thread: MessageThread, t: TFunction) => {
+  const cleanThreadName = (thread.name || t("download_messages_tool_html_default_name")).replace(
+    /[/\\?%*:|"<>\s]/g,
+    "_"
+  )
+  return `Messenger_${cleanThreadName}_${new Date().toISOString().slice(0, 10)}`
+}
+
+/** The file travels to the background as a data URL in one message (Chrome caps messages at 64 MB) */
+const MAX_BACKUP_URL_LENGTH = 48 * 1024 * 1024
+
+/** Thrown by `saveConversationFileConfirmed` when a chat is too long to save in one file */
+export const BACKUP_TOO_LARGE = "backup_too_large"
+
+/**
+ * Saves the conversation as an HTML file through chrome.downloads and
+ * resolves only once Chrome reports the file complete (throws otherwise), so
+ * callers can rely on the copy before removing the chat. Unlike a page
+ * download it is never blocked by Chrome's "download multiple files" prompt.
+ */
+export async function saveConversationFileConfirmed(
+  thread: MessageThread,
+  messages: RawMessage[],
+  viewer: Viewer,
+  t: TFunction
+): Promise<void> {
+  const html = generateHtmlContent(thread, messages, viewer, t)
+  const url = await blobToBase64(new Blob([html], { type: "text/html;charset=utf-8" }))
+  if (url.length > MAX_BACKUP_URL_LENGTH) throw new Error(BACKUP_TOO_LARGE)
+  await chromeUtils.downloadFile(
+    { url, filename: `Bluemaster/Messenger/${conversationBaseName(thread, t)}_${thread.id}.html` },
+    { waitUntilCompleted: true, retryCount: 1 }
+  )
+}
+
 /** Builds the conversation file (HTML or TXT) and hands it to the browser download. */
 export function saveConversationFile(
   thread: MessageThread,
@@ -192,11 +229,7 @@ export function saveConversationFile(
   viewer: Viewer,
   t: TFunction
 ): void {
-  const cleanThreadName = (thread.name || t("download_messages_tool_html_default_name")).replace(
-    /[/\\?%*:|"<>\s]/g,
-    "_"
-  )
-  const baseName = `Messenger_${cleanThreadName}_${new Date().toISOString().slice(0, 10)}`
+  const baseName = conversationBaseName(thread, t)
   if (format === "txt") {
     exportToTXT(generateTxtContent(thread, messages, viewer, t), `${baseName}.txt`)
   } else {

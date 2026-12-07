@@ -11,6 +11,7 @@ import PageInviterPage from "src/modules/automation/pages/PageInviterPage"
 import PostCampaignPage from "src/modules/automation/pages/PostCampaignPage"
 import PostRadarPage from "src/modules/automation/pages/PostRadarPage"
 import DownloadMessagesPage from "src/modules/content/pages/DownloadMessagesPage"
+import MessageCleanerPage from "src/modules/content/pages/MessageCleanerPage"
 import PostsPage from "src/modules/content/pages/PostsPage"
 // Modules
 import ExportCookiesPage from "src/modules/cookies/pages/ExportCookiesPage"
@@ -95,6 +96,10 @@ const AppRoutes = () => {
         <Route
           element={<DownloadMessagesPage />}
           path={APP_ROUTES.FACEBOOK.DOWNLOAD_MESSAGES}
+        />
+        <Route
+          element={<MessageCleanerPage />}
+          path={APP_ROUTES.FACEBOOK.MESSAGE_CLEANER}
         />
         <Route
           element={<PostRadarPage />}
