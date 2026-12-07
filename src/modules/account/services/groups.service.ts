@@ -1,4 +1,5 @@
 import { fetchGraphQl, parseSafe } from 'src/modules/facebook/services/fb-graphql.service';
+import { nextPageCursor, pagePause } from 'src/modules/account/services/paging.util';
 
 import {
     GroupEdge,
@@ -49,14 +50,13 @@ const SUGGESTED_GROUPS_LIMIT = 50;
 export async function fetchJoinedGroups({
     cursor,
     initial = [],
-    statusLabel,
     onPage,
 }: {
     cursor: string | null;
     initial?: JoinedGroup[];
-    statusLabel: string;
     onPage?: (progress: GroupsPageProgress<JoinedGroup>) => void;
 }): Promise<GroupsLoadResult<JoinedGroup>> {
+    const seenCursors = new Set<string>(cursor ? [cursor] : []);
     const fetchPage = async (currentCursor: string | null, accList: JoinedGroup[]): Promise<GroupsLoadResult<JoinedGroup>> => {
         const res = await fetchGraphQl({
             fb_api_req_friendly_name: DATA_GRAPHQL.JOINED_LIST.name,
@@ -92,15 +92,18 @@ export async function fetchJoinedGroups({
                 avatar: node.profile_picture?.uri || '',
                 url: node.url || `https://facebook.com/groups/${node.id}`,
                 lastVisitedTime: node.viewer_last_visited_time || null,
-                status: statusLabel,
+                status: 'member',
             };
         });
 
         const updatedList = [...accList, ...newGroups];
 
-        if (pageInfo?.has_next_page && pageInfo?.end_cursor) {
-            onPage?.({ items: updatedList, hasNextPage: true, endCursor: pageInfo.end_cursor });
-            return fetchPage(pageInfo.end_cursor, updatedList);
+        // Stop on a repeated cursor or an empty page so a looping response cannot recurse forever.
+        const nextCursor = nextPageCursor(pageInfo, seenCursors, newGroups.length);
+        if (nextCursor) {
+            onPage?.({ items: updatedList, hasNextPage: true, endCursor: nextCursor });
+            await pagePause();
+            return fetchPage(nextCursor, updatedList);
         }
         onPage?.({ items: updatedList, hasNextPage: false, endCursor: null });
         return { items: updatedList, completed: true };
@@ -118,12 +121,10 @@ export async function fetchJoinedGroups({
 export async function fetchPendingGroups({
     cursor,
     initial = [],
-    statusLabel,
     onPage,
 }: {
     cursor: string | null;
     initial?: PendingGroup[];
-    statusLabel: string;
     onPage?: (progress: GroupsPageProgress<PendingGroup>) => void;
 }): Promise<GroupsLoadResult<PendingGroup>> {
     const fetchPage = async (currentCursor: string | null, accList: PendingGroup[]): Promise<GroupsLoadResult<PendingGroup>> => {
@@ -160,7 +161,7 @@ export async function fetchPendingGroups({
                 avatar: node.profile_picture_48?.uri || '',
                 url: node.url || `https://facebook.com/groups/${node.id}`,
                 lastPostTime: node.last_post_time || null,
-                status: statusLabel,
+                status: 'pending',
             };
         });
 

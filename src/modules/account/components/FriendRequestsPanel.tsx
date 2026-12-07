@@ -15,7 +15,10 @@ import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
 import { normalizeForSearch } from "src/configs/tools.config"
+import { useBulkSelection } from "src/modules/account/hooks/useBulkSelection"
 import { useFriendRequests } from "src/modules/account/hooks/useFriendRequests"
+import { parseMutualCount } from "src/modules/account/services/friend-requests.service"
+import type { FriendRequest } from "src/modules/account/types/friend-requests.types"
 import { TableFacebookPagination } from "src/modules/facebook/components/TablePagination"
 import { useFacebook } from "src/modules/facebook/hooks/useFacebookSession"
 import type { BulkState } from "src/modules/facebook/types/bulk.types"
@@ -39,6 +42,12 @@ type FriendRequestsBulkState = BulkState<ActionType>
 type FilterMutual = "all" | "mutual" | "no_mutual"
 type SortBy = "newest" | "oldest"
 
+/** Mutual-friend count; parsed from the text for requests cached before the field existed. */
+const mutualCountOf = (req: FriendRequest): number | null =>
+  req.mutualFriends !== undefined
+    ? req.mutualFriends
+    : parseMutualCount(req.socialContext)
+
 export function FriendRequestsPanel() {
   const { t } = useTranslation()
   const { profile } = useFacebook()
@@ -53,7 +62,6 @@ export function FriendRequestsPanel() {
   } = useFriendRequests()
 
   const [searchQuery, setSearchQuery] = useState("")
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
 
@@ -82,6 +90,14 @@ export function FriendRequestsPanel() {
   const [bulkRunning, setBulkRunning] =
     useState<FriendRequestsBulkState | null>(null)
 
+  // Stop a running bulk action when the panel goes away.
+  useEffect(
+    () => () => {
+      bulkStopRef.current = true
+    },
+    []
+  )
+
   useEffect(() => {
     if (profile?.uid) {
       loadFriendRequests({ cursor: null, accumulate: false })
@@ -90,7 +106,7 @@ export function FriendRequestsPanel() {
   }, [profile?.uid])
 
   const handleReload = () => {
-    setSelectedIds(new Set())
+    selection.clear()
     setProcessedIds(new Map())
     loadFriendRequests({ cursor: null, accumulate: false, forceRefresh: true })
   }
@@ -110,16 +126,12 @@ export function FriendRequestsPanel() {
       )
     }
 
-    // 2. Smart filtering (mutual friends)
-    const mutualKey = normalizeForSearch("bạn chung")
+    // 2. Smart filtering (mutual friends). Requests whose mutual count is
+    // unknown match neither filter, so a bulk action never guesses.
     if (filterMutual === "mutual") {
-      list = list.filter((req) =>
-        normalizeForSearch(req.socialContext).includes(mutualKey)
-      )
+      list = list.filter((req) => (mutualCountOf(req) ?? 0) > 0)
     } else if (filterMutual === "no_mutual") {
-      list = list.filter(
-        (req) => !normalizeForSearch(req.socialContext).includes(mutualKey)
-      )
+      list = list.filter((req) => mutualCountOf(req) === 0)
     }
 
     // 3. Sorting
@@ -143,35 +155,11 @@ export function FriendRequestsPanel() {
   }, [searchQuery, filterMutual, sortBy, pageSize])
 
   // Selection
-  const selectablePageCount = paginatedRequests.filter(
-    (r) => !processedIds.has(r.id)
-  ).length
-  const allPageSelected =
-    paginatedRequests.length > 0 && selectedIds.size === selectablePageCount
-
-  const toggleSelectAll = () => {
-    if (selectedIds.size === selectablePageCount) {
-      setSelectedIds(new Set())
-    } else {
-      const newSelection = new Set<string>()
-      paginatedRequests.forEach((r) => {
-        if (!processedIds.has(r.id)) {
-          newSelection.add(r.id)
-        }
-      })
-      setSelectedIds(newSelection)
-    }
-  }
-
-  const toggleSelectOne = (id: string) => {
-    const newSelection = new Set(selectedIds)
-    if (newSelection.has(id)) {
-      newSelection.delete(id)
-    } else {
-      newSelection.add(id)
-    }
-    setSelectedIds(newSelection)
-  }
+  const selection = useBulkSelection({
+    rows: filteredRequests,
+    visibleRows: paginatedRequests,
+    isSelectable: (r) => !processedIds.has(r.id)
+  })
 
   const markProcessing = (id: string, type: ActionType) =>
     setProcessingIds((prev) => new Map(prev).set(id, type))
@@ -187,11 +175,7 @@ export function FriendRequestsPanel() {
       next.set(id, type === "accept" ? "accepted" : "deleted")
       return next
     })
-    setSelectedIds((prev) => {
-      const s = new Set(prev)
-      s.delete(id)
-      return s
-    })
+    selection.deselect(id)
   }
 
   // Single Action handler
@@ -230,8 +214,8 @@ export function FriendRequestsPanel() {
 
   // Bulk Action handler
   const bulkTargets = useMemo(
-    () => Array.from(selectedIds).filter((id) => !processedIds.has(id)),
-    [selectedIds, processedIds]
+    () => selection.selectedIds.filter((id) => !processedIds.has(id)),
+    [selection.selectedIds, processedIds]
   )
 
   const handleBulkClick = (type: ActionType) => {
@@ -282,9 +266,7 @@ export function FriendRequestsPanel() {
   // Export CSV
   const handleExport = () => {
     const listToExport =
-      selectedIds.size > 0
-        ? friendRequests.filter((r) => selectedIds.has(r.id))
-        : friendRequests
+      selection.count > 0 ? selection.selectedRows : friendRequests
 
     if (listToExport.length === 0) {
       toast.error(t("friend_requests_toast_export_empty"))
@@ -397,7 +379,7 @@ export function FriendRequestsPanel() {
           <div className="bm-text-[12px] bm-font-medium bm-text-fg-muted">
             {t("friend_requests_selected_count_label")}{" "}
             <span className="bm-font-mono bm-font-semibold bm-text-fg">
-              {selectedIds.size}
+              {selection.count}
             </span>
           </div>
 
@@ -454,7 +436,7 @@ export function FriendRequestsPanel() {
             disabled={!!bulkRunning}
             icon={<Download size={13} />}>
             {t("friend_requests_export_button")} (
-            {selectedIds.size > 0 ? selectedIds.size : friendRequests.length})
+            {selection.count > 0 ? selection.count : friendRequests.length})
           </Button>
 
           {bulkTargets.length > 0 && !bulkRunning && (
@@ -524,8 +506,8 @@ export function FriendRequestsPanel() {
               <th className={cn(th, "bm-w-8 bm-text-center")}>
                 <Checkbox
                   size="sm"
-                  checked={allPageSelected}
-                  onChange={toggleSelectAll}
+                  checked={selection.allVisibleSelected}
+                  onChange={selection.toggleAllVisible}
                 />
               </th>
               <th className={cn(th, "bm-w-8 bm-text-center")}>#</th>
@@ -561,7 +543,7 @@ export function FriendRequestsPanel() {
             ) : paginatedRequests.length > 0 ? (
               paginatedRequests.map((req, index) => {
                 const globalIndex = (currentPage - 1) * pageSize + index + 1
-                const isSelected = selectedIds.has(req.id)
+                const isSelected = selection.isSelected(req.id)
                 const processStatus = processedIds.get(req.id)
                 const isProcessed = !!processStatus
                 const processingType = processingIds.get(req.id)
@@ -581,7 +563,7 @@ export function FriendRequestsPanel() {
                       <Checkbox
                         size="sm"
                         checked={isSelected}
-                        onChange={() => toggleSelectOne(req.id)}
+                        onChange={() => selection.toggle(req.id)}
                         disabled={isProcessed || isProcessing}
                       />
                     </td>

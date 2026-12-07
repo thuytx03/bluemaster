@@ -37,6 +37,21 @@ interface RequestNode {
   url?: string
   profile_picture?: { uri?: string }
   social_context?: { text?: string }
+  mutual_friends?: { count?: number }
+}
+
+/**
+ * Mutual-friend count from a request's social context, independent of the UI
+ * language: no context means 0, a number in it is the count ("12 bạn chung",
+ * "12 mutual friends"), anything else (e.g. "Alice is a mutual friend") is null.
+ */
+export function parseMutualCount(socialContext: string): number | null {
+  const text = socialContext.trim()
+  if (!text) return 0
+  const match = text.match(/\d[\d.,]*/)
+  if (!match) return null
+  const count = Number(match[0].replace(/[.,]/g, ""))
+  return Number.isFinite(count) ? count : null
 }
 
 interface RequestEdge {
@@ -103,6 +118,10 @@ export async function fetchFriendRequests({
         url: node.url || "",
         profilePic: node.profile_picture?.uri || "",
         socialContext: node.social_context?.text || "",
+        mutualFriends:
+          typeof node.mutual_friends?.count === "number"
+            ? node.mutual_friends.count
+            : parseMutualCount(node.social_context?.text || ""),
         time: edge.time || 0
       }
     })

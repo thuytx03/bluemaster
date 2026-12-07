@@ -7,7 +7,8 @@ export interface JoinedGroup {
     avatar: string;
     url: string;
     lastVisitedTime: number | null; // unix timestamp
-    status: string;
+    /** Status code; translated at render. */
+    status: 'member';
 }
 
 export interface PendingGroup {
@@ -17,7 +18,8 @@ export interface PendingGroup {
     avatar: string;
     url: string;
     lastPostTime: number | null;
-    status: string;
+    /** Status code; translated at render. */
+    status: 'pending';
 }
 
 export interface SuggestedGroup {

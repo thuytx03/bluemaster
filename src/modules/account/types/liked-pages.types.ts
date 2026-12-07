@@ -6,7 +6,8 @@ export interface LikedPage {
   url: string
   category: string
   is_verified: boolean
-  status: string
+  /** Status code; translated at render ("liked_pages_status_liked"). */
+  status: "liked"
 }
 
 export interface LikedPageNode {

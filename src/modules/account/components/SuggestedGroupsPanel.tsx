@@ -48,6 +48,14 @@ export function SuggestedGroupsPanel() {
   const bulkStopRef = useRef(false)
   const [bulkRunning, setBulkRunning] = useState<GroupsBulkState | null>(null)
 
+  // Stop a running bulk action when the panel goes away.
+  useEffect(
+    () => () => {
+      bulkStopRef.current = true
+    },
+    []
+  )
+
   const [isConfirmOpen, setIsConfirmOpen] = useState(false)
   const [confirmTarget, setConfirmTarget] = useState<{ id: string; name: string } | null>(null)
   const [isBulkConfirmOpen, setIsBulkConfirmOpen] = useState(false)

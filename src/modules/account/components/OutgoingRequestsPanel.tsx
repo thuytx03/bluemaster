@@ -61,6 +61,14 @@ export function OutgoingRequestsPanel() {
   const bulkStopRef = useRef<boolean>(false)
   const [bulkRunning, setBulkRunning] = useState<OutgoingBulkState | null>(null)
 
+  // Stop a running bulk action when the panel goes away.
+  useEffect(
+    () => () => {
+      bulkStopRef.current = true
+    },
+    []
+  )
+
   useEffect(() => {
     if (profile?.uid) {
       loadOutgoingRequests({ cursor: null, accumulate: false })

@@ -3,6 +3,7 @@ import {
   parseSafe
 } from "src/modules/facebook/services/fb-graphql.service"
 import { FacebookParser } from "src/modules/facebook/utils/fb-parser.util"
+import { nextPageCursor, pagePause } from "src/modules/account/services/paging.util"
 
 import type {
   BlockAction,
@@ -115,6 +116,7 @@ export async function fetchAllFriends(
 ): Promise<FriendsListResult> {
   let currentCursor = cursor
   let list = accList
+  const seenCursors = new Set<string>(cursor ? [cursor] : [])
 
   while (true) {
     const response = await fetchGraphQl({
@@ -136,11 +138,13 @@ export async function fetchAllFriends(
     const edges: FriendEdge[] = allFriends.edges || []
     const pageInfo = allFriends.page_info
 
-    list = [...list, ...edges.map(mapFriendEdge)]
+    list = list.concat(edges.map(mapFriendEdge))
 
-    if (pageInfo?.has_next_page && pageInfo?.end_cursor) {
-      onPage?.(list, pageInfo.end_cursor)
-      currentCursor = pageInfo.end_cursor
+    const nextCursor = nextPageCursor(pageInfo, seenCursors, edges.length)
+    if (nextCursor) {
+      onPage?.(list, nextCursor)
+      currentCursor = nextCursor
+      await pagePause()
     } else {
       onPage?.(list, null)
       return { list, complete: true }

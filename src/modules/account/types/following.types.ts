@@ -6,7 +6,8 @@ export interface Follower {
     description: string;
     type: string;
     friends: string;
-    status: string;
+    /** Status code; translated at render. */
+    status: 'following';
 }
 
 export interface FollowerNode {
