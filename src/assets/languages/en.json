@@ -2025,5 +2025,6 @@
     "message_cleaner_other_list_archived": "{{count}} ticked chat(s) are in Archived, so they are not processed this time. To delete them, open \"Archived chats\" on the page (the ⋯ menu next to Chats), then start.",
     "message_cleaner_other_list_main": "The page shows Archived chats: {{count}} ticked chat(s) are in the main list, so they are not processed this time. Use the back arrow on the page to process them.",
     "message_cleaner_already_archived": "{{count}} ticked chat(s) are already archived and will be skipped.",
-    "message_cleaner_log_backup_too_large": "The chat is too long to save in one file; skipped (not deleted)"
+    "message_cleaner_log_backup_too_large": "The chat is too long to save in one file; skipped (not deleted)",
+    "message_cleaner_page_skipped": "The tab was hidden while loading, so the encrypted chats 🔒 on the page were not read. Keep this tab on screen and press Reload."
 }

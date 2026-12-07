@@ -54,6 +54,7 @@ export function MessageCleanerPanel() {
         threads={cleaner.threads}
         loading={cleaner.loading}
         loadError={cleaner.loadError}
+        pageSkipped={cleaner.pageSkipped}
         selected={cleaner.selected}
         onLoad={cleaner.loadThreads}
         onSelect={cleaner.setSelected}

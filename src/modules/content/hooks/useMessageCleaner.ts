@@ -61,6 +61,8 @@ export function useMessageCleaner() {
   const [threads, setThreads] = useState<CleanerThread[]>([])
   const [loading, setLoading] = useState<string | null>(null)
   const [loadError, setLoadError] = useState(false)
+  /** The tab was hidden while loading: the page list (encrypted chats) was not read */
+  const [pageSkipped, setPageSkipped] = useState(false)
   const [view, setView] = useState<MessengerView>(readView)
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [runState, setRunState] = useState<CleanerRunState>("idle")
@@ -152,6 +154,7 @@ export function useMessageCleaner() {
     const inboxIds = new Set(inbox.map((i) => i.id))
     const api = [...inbox, ...archived.filter((a) => !inboxIds.has(a.id))]
     let page: CleanerThread[] = []
+    const skipPage = isMessagesPage() && document.hidden
     if (!token.aborted && isMessagesPage() && !document.hidden) {
       if (live()) setLoading(t("message_cleaner_loading_page", { count: 0 }))
       page =
@@ -163,6 +166,7 @@ export function useMessageCleaner() {
     if (!live()) return
     setThreads(mergeThreadLists(api, page))
     setLoadError(failed)
+    setPageSkipped(skipPage)
     setLoading(null)
   }, [profile?.uid, t])
 
@@ -351,6 +355,7 @@ export function useMessageCleaner() {
     threads,
     loading,
     loadError,
+    pageSkipped,
     loadThreads,
     view,
     selected,

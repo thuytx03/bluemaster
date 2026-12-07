@@ -27,6 +27,8 @@ interface Props {
   loading: string | null
   /** Facebook stopped answering part-way: the list may be incomplete */
   loadError?: boolean
+  /** The tab was hidden while loading, so the encrypted chats were not read from the page */
+  pageSkipped?: boolean
   selected: Set<string>
   disabled?: boolean
   onLoad: () => void
@@ -35,7 +37,7 @@ interface Props {
 }
 
 /** Step 1: load the chats, filter them, tick the ones to archive / delete, protect the ones never to touch. */
-export function ChatSelectSection({ config, threads, loading, loadError, selected, disabled, onLoad, onSelect, onConfig }: Props) {
+export function ChatSelectSection({ config, threads, loading, loadError, pageSkipped, selected, disabled, onLoad, onSelect, onConfig }: Props) {
   const { t } = useTranslation()
   const lt = (key: string) => <LabelTip tip={t(`${key}_tip`)}>{t(key)}</LabelTip>
   const { filters, protectedIds } = config
@@ -192,6 +194,12 @@ export function ChatSelectSection({ config, threads, loading, loadError, selecte
       {loadError && !loading && (
         <Callout tone="warning" compact>
           {t("message_cleaner_load_partial")}
+        </Callout>
+      )}
+
+      {pageSkipped && !loading && (
+        <Callout tone="info" compact>
+          {t("message_cleaner_page_skipped")}
         </Callout>
       )}
 
