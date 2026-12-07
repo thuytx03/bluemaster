@@ -9,6 +9,55 @@ import { RUN_FUNC } from "src/constants"
 
 const FB_URL = "https://www.facebook.com"
 
+/**
+ * Hosts the service worker will make credentialed requests to on behalf of a
+ * content script or the external bridge: Facebook, Messenger and their CDNs
+ * (media downloads, attachments). Anything else is refused.
+ */
+const RELAY_HOSTS = [
+  "facebook.com",
+  "messenger.com",
+  "fbcdn.net",
+  "fbsbx.com",
+  "facebook.net",
+  "instagram.com",
+  "cdninstagram.com"
+]
+
+const hostMatches = (host: string, domains: string[]) => {
+  const h = host.replace(/^\./, "").toLowerCase()
+  return domains.some((d) => h === d || h.endsWith(`.${d}`))
+}
+
+/** `true` when `url` is an https URL on one of the Facebook-owned relay hosts. */
+export const isAllowedRelayUrl = (url: unknown): url is string => {
+  if (typeof url !== "string") return false
+  try {
+    const u = new URL(url)
+    return u.protocol === "https:" && hostMatches(u.hostname, RELAY_HOSTS)
+  } catch {
+    return false
+  }
+}
+
+/** `true` when a cookie filter (`{ url }` or `{ domain }`) targets Facebook / Messenger only. */
+export const isFacebookCookieFilter = (filter: unknown): boolean => {
+  if (!filter || typeof filter !== "object") return false
+  const { url, domain } = filter as { url?: unknown; domain?: unknown }
+  if (url !== undefined) {
+    if (typeof url !== "string") return false
+    try {
+      return hostMatches(new URL(url).hostname, ["facebook.com", "messenger.com"])
+    } catch {
+      return false
+    }
+  }
+  return typeof domain === "string" && hostMatches(domain, ["facebook.com", "messenger.com"])
+}
+
+const relayRefused = (url: unknown) =>
+  Promise.reject(new Error(`Relay refused for ${String(url).slice(0, 100)}`))
+
 const setIUserCookie = (pageId: string): Promise<string | null> =>
   new Promise((resolve) => {
     chrome.cookies.get({ url: FB_URL, name: "i_user" }, (old) => {
@@ -93,6 +142,7 @@ export async function bgFetch(
   url: string,
   options?: RequestInit & { iUser?: string }
 ): Promise<RelayFetchResult> {
+  if (!isAllowedRelayUrl(url)) return relayRefused(url)
   const { iUser, ...init } = options ?? {}
   const res = await asPage(iUser, () => fetch(url, init))
   const contentType = res.headers.get("Content-Type") ?? ""
@@ -139,6 +189,7 @@ async function uploadMedia({
   headers,
   iUser
 }: UploadMediaPayload) {
+  if (!isAllowedRelayUrl(url)) return relayRefused(url)
   const formData = new FormData()
   for (const [k, v] of Object.entries(formFields ?? {})) formData.append(k, v)
   for (const f of filesBase64) {
@@ -171,6 +222,7 @@ async function uploadVideoChunk({
   chunkBase64: string
   headers?: Record<string, string>
 }) {
+  if (!isAllowedRelayUrl(url)) return relayRefused(url)
   await fetch(url, { method: "GET", credentials: "include" }).catch(() => null)
   const res = await fetch(url, {
     method: "POST",
@@ -191,6 +243,18 @@ const respond = (
 }
 
 /**
+ * `chrome.*` functions the external (localhost, development-only) web bridge may
+ * call. Read-only and Facebook-scoped: the first argument must be a cookie
+ * filter on facebook.com / messenger.com.
+ */
+const EXTERNAL_CHROME_FNS: Record<string, (...a: any[]) => Promise<unknown>> = {
+  "chrome.cookies.get": (details: chrome.cookies.Details) =>
+    chrome.cookies.get(details),
+  "chrome.cookies.getAll": (details: chrome.cookies.GetAllDetails) =>
+    chrome.cookies.getAll(details)
+}
+
+/**
  * Handles relay messages; returns `true` (async response) when the message was
  * one of ours, `undefined` otherwise so the caller can keep dispatching.
  */
@@ -202,7 +266,7 @@ export function handleFbRelayMessage(
     payload?: any
   },
   sendResponse: (response?: unknown) => void,
-  /** Allow `chrome.*` calls: only for the external web bridge, never for content scripts */
+  /** Allow the allowlisted `chrome.*` calls: only for the external web bridge, never for content scripts */
   allowChromeApi = false
 ): true | undefined {
   const failed = (e: Error) => ({
@@ -221,20 +285,13 @@ export function handleFbRelayMessage(
       ]
       return respond(bgFetch(url, opts), sendResponse, () => null)
     }
-    // Generic chrome.* dispatcher (used by the external web bridge)
-    if (allowChromeApi && fnPath.startsWith("chrome.")) {
-      let fn: unknown = chrome
-      for (const part of fnPath.split(".").slice(1))
-        fn = (fn as Record<string, unknown>)?.[part]
-      if (typeof fn === "function") {
-        return respond(
-          Promise.resolve().then(() =>
-            (fn as (...a: unknown[]) => unknown)(...params)
-          ),
-          sendResponse,
-          () => null
-        )
-      }
+    const fn = allowChromeApi ? EXTERNAL_CHROME_FNS[fnPath] : undefined
+    if (fn && isFacebookCookieFilter(params[0])) {
+      return respond(
+        Promise.resolve().then(() => fn(...params.slice(0, 1))),
+        sendResponse,
+        () => null
+      )
     }
     sendResponse(null)
     return true
