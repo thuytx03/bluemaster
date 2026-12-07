@@ -1,8 +1,8 @@
 import { FC, PropsWithChildren, useEffect, useState } from "react"
 import { useTranslation } from "react-i18next"
-import iconUrl from "url:assets/icon.png"
 
 import { EXTENSION_INFO } from "src/constants"
+import { Logo } from "src/modules/shared/ui"
 import { ESocialProvider, EStorageKey } from "src/constants/enum"
 import { TSingleFileNameConfig } from "src/modules/download/types/download.types"
 import { IAccounts } from "src/modules/facebook/types/account.types"
@@ -131,15 +131,7 @@ const InitializeApp: FC<PropsWithChildren> = ({ children }) => {
     <div className="bm-flex bm-h-full bm-w-full bm-flex-col bm-items-center bm-justify-center bm-gap-4 bm-bg-app x-dots">
       <span className="bm-relative bm-inline-flex bm-h-14 bm-w-14 bm-items-center bm-justify-center">
         <span className="bm-absolute bm-inset-0 bm-rounded-2xl x-gradient bm-opacity-50 bm-animate-pulse-ring" />
-        <span className="bm-relative bm-inline-flex bm-h-14 bm-w-14 bm-items-center bm-justify-center bm-rounded-2xl x-gradient bm-p-[2px] bm-shadow-glow">
-          <span className="bm-inline-flex bm-h-full bm-w-full bm-items-center bm-justify-center bm-overflow-hidden bm-rounded-lg bm-bg-surface">
-            <img
-              src={iconUrl}
-              alt="logo"
-              className="bm-h-8 bm-w-8 bm-object-contain"
-            />
-          </span>
-        </span>
+        <Logo size={56} className="bm-relative" />
       </span>
       <div className="bm-text-center">
         <div className="bm-text-[13px] bm-font-semibold x-gradient-text">

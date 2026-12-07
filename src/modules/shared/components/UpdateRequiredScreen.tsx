@@ -2,11 +2,10 @@ import { ArrowUpRight, RefreshCw, ShieldAlert } from "lucide-react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
-import iconUrl from "url:assets/icon.png"
 
 import { EXTENSION_INFO } from "src/constants"
 import { requestVersionCheck } from "src/modules/shared/services/version-check.service"
-import { Badge, Button, Callout } from "src/modules/shared/ui"
+import { Badge, Button, Callout, Logo } from "src/modules/shared/ui"
 import useExtensionState from "src/stores/extension-state.store"
 
 /**
@@ -39,12 +38,7 @@ const UpdateRequiredScreen = () => {
       <div className="bm-w-full bm-max-w-[420px] bm-rounded-lg bm-border bm-border-line bm-bg-surface bm-p-6 bm-shadow-card">
         <div className="bm-flex bm-flex-col bm-items-center bm-text-center">
           <span className="bm-relative bm-inline-flex bm-h-14 bm-w-14 bm-items-center bm-justify-center">
-            <span className="bm-absolute bm-inset-0 bm-rounded-lg x-gradient bm-opacity-40" />
-            <span className="bm-relative bm-inline-flex bm-h-14 bm-w-14 bm-items-center bm-justify-center bm-rounded-lg x-gradient bm-p-[2px]">
-              <span className="bm-inline-flex bm-h-full bm-w-full bm-items-center bm-justify-center bm-overflow-hidden bm-rounded-lg bm-bg-surface">
-                <img src={iconUrl} alt="logo" className="bm-h-8 bm-w-8 bm-object-contain" />
-              </span>
-            </span>
+            <Logo size={56} />
             <span className="bm-absolute -bm-bottom-1 -bm-right-1 bm-inline-flex bm-h-6 bm-w-6 bm-items-center bm-justify-center bm-rounded-full bm-bg-warning bm-text-white bm-shadow-card">
               <ShieldAlert size={13} />
             </span>

@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows [Kee
 ### Added
 - **Feed Focus** (Content): allowlist filter for the home feed. Only posts and stories from the friends, groups and pages you tick stay visible; ads, sponsored posts, reels, suggestions and everyone else are hidden. Friends, groups and following are synced from your account with the existing services, each entry can be unticked or picked right on Facebook's list pages, following and groups can be switched off as sources, lists export / import as JSON, a floating bar and today / 7-day / average counters show posts blocked, and first run is a single "Start" button that loads every list and switches the filter on. The sidebar can now be opened on a route from other content scripts (`OPEN_SIDEBAR_EVENT`). Off by default; everything runs locally.
 
+### Changed
+- New logo and extension icon: a white "B" with a gold crown on a blue tile. The toolbar icon (16 / 32 px) uses a bolder, pixel-aligned version so it stays readable, every icon size is rendered straight from the SVGs (`pnpm icons`), and every in-app logo comes from one `Logo` component; the floating button shows the B and crown centred on a blue gradient. The floating launcher buttons are smaller (36 / 32 px) and now lift, glow and change colour on hover.
+
 ### Fixed
 - Opening the extension a few days after verifying no longer asks to verify Facebook again: an expired avatar link (Facebook CDN links are signed and expire) used to drop the saved account, and could even log you out when pressing "Verify". The saved account now loads regardless, refreshes its `fb_dtsg` / name / avatar silently in the background, and switches automatically when Facebook is logged in as a different account.
 

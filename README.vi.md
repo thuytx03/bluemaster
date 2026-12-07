@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/icon.png" width="120" alt="Logo Bluemaster" style="border-radius:24px" />
+  <img src="assets/icon.png" width="120" alt="Logo Bluemaster" />
 </p>
 
 <h1 align="center">Bluemaster for Facebook</h1>
