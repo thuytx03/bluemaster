@@ -13,7 +13,7 @@ import type {
   InviteCandidate,
   SavedInviteList
 } from "src/modules/automation/types/page-inviter.types"
-import { parseUidList } from "src/modules/automation/utils/page-inviter.util"
+import { parseInviteeTokens, parseUidList } from "src/modules/automation/utils/page-inviter.util"
 import { chromeUtils } from "src/utils/chrome.util"
 import {
   Button,
@@ -64,7 +64,9 @@ export function SavedListPicker({ lists, onLists, value, disabled, onChange }: U
     if (!selected) return
     const ids = selected.people.map((p) => p.id)
     const next = mode === "replace" ? ids : Array.from(new Set([...current, ...ids]))
-    onChange(next.join("\n"))
+    // username links still waiting for their uid stay in the list
+    const pending = parseInviteeTokens(value).usernames.map((u) => u.token)
+    onChange([...next, ...pending].join("\n"))
     toast.success(
       t(mode === "replace" ? "page_inviter_lists_applied" : "page_inviter_lists_merged", {
         name: selected.name,

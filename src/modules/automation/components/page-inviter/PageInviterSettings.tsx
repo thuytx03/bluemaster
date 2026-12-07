@@ -48,7 +48,8 @@ interface AudienceProps {
   /** Pages of the run: the friend list is loaded for one of them */
   pages: InviteTargetPage[]
   disabled?: boolean
-  onChange: (audience: PageInviterAudience) => void
+  /** Updater form: async results (username → uid) apply to the latest audience */
+  onChange: (update: (prev: PageInviterAudience) => PageInviterAudience) => void
   /** Ids Facebook still lets this account invite (from the loaded friend list), for step 3's estimate */
   onInvitable?: (ids: Set<string> | null) => void
 }
@@ -58,7 +59,7 @@ export function AudienceSection({ audience, engine, pages, disabled, onChange, o
   const { t } = useTranslation()
   const lt = useLt()
   const set = <K extends keyof PageInviterAudience>(k: K, v: PageInviterAudience[K]) =>
-    onChange({ ...audience, [k]: v })
+    onChange((prev) => ({ ...prev, [k]: v }))
   const [known, setKnown] = useState<Map<string, InviteCandidate>>(new Map())
   const { lists, setLists } = useSavedLists()
   const chosenIds = parseUidList(audience.includeUids)
@@ -75,9 +76,11 @@ export function AudienceSection({ audience, engine, pages, disabled, onChange, o
     const total = pendingOf(field)
     if (!total || resolving) return
     setResolving({ field, done: 0, total })
-    const res = await resolveInviteeText(audience[field], (done, all) => setResolving({ field, done, total: all }))
+    const original = audience[field]
+    const res = await resolveInviteeText(original, (done, all) => setResolving({ field, done, total: all }))
     setResolving(null)
-    set(field, res.text)
+    // only replace the text if the user did not edit it while it was resolving
+    onChange((prev) => (prev[field] === original ? { ...prev, [field]: res.text } : prev))
     if (res.resolved) toast.success(t("page_inviter_uid_resolved", { count: res.resolved }))
     if (res.failed.length) toast.error(t("page_inviter_uid_resolve_failed", { list: res.failed.join(", ") }))
   }

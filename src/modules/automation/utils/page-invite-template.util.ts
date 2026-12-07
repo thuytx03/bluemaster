@@ -26,9 +26,45 @@ export function countTemplateInvitees(variables: unknown): number {
   return max
 }
 
-/** A template can be replayed when its variables hold at least one invitee id list. */
-export const isUsableTemplate = (t: CapturedInviteTemplate) =>
-  /mutation/i.test(t.friendlyName) && t.sampleInviteeCount > 0
+/** Invite flows that are not "invite friends to this Page" */
+const OTHER_INVITE = /group|event|messenger|call|room|channel|community|live|collab|admin|moderator|role/i
+
+/** Friendly name of a "invite friends to this Page" GraphQL mutation. */
+export const isPageInviteMutationName = (name: string) =>
+  /invite/i.test(name) && /mutation/i.test(name) && !OTHER_INVITE.test(name)
+
+/**
+ * Validates a template before it is stored or replayed. Templates come from a
+ * window event any page script could fire, so nothing in them is trusted:
+ * the name must be a Page-invite mutation, the doc_id a real one, the request
+ * must have succeeded, its variables must hold an invitee list and a Page id
+ * distinct from the sender (a capture made while acting as the Page is
+ * rejected), and the invitee count is recomputed here.
+ */
+export function sanitizeTemplate(raw: unknown): CapturedInviteTemplate | null {
+  if (!raw || typeof raw !== "object") return null
+  const t = raw as Partial<CapturedInviteTemplate>
+  if (typeof t.friendlyName !== "string" || !isPageInviteMutationName(t.friendlyName)) return null
+  if (typeof t.docId !== "string" || !/^\d{10,}$/.test(t.docId)) return null
+  if (typeof t.actorUid !== "string" || !isNumericId(t.actorUid)) return null
+  if (t.responseOk !== true && !t.builtIn) return null
+  if (!t.variables || typeof t.variables !== "object") return null
+  const sampleInviteeCount = countTemplateInvitees(t.variables)
+  if (!sampleInviteeCount) return null
+  const pageIds = capturedPageIds(t.variables, t.actorUid)
+  if (!pageIds.size || pageIds.has(t.actorUid)) return null
+  return {
+    friendlyName: t.friendlyName,
+    docId: t.docId,
+    variables: t.variables,
+    actorUid: t.actorUid,
+    pageUrl: typeof t.pageUrl === "string" ? t.pageUrl : "",
+    capturedAt: typeof t.capturedAt === "number" ? t.capturedAt : 0,
+    sampleInviteeCount,
+    responseOk: true,
+    ...(t.builtIn ? { builtIn: true } : {})
+  }
+}
 
 /**
  * Invite mutation of the new Pages experience (profile plus), recorded from
@@ -58,10 +94,34 @@ export const BUILTIN_INVITE_TEMPLATE: CapturedInviteTemplate = {
 }
 
 /** The template the api engine uses: the newest learnt mutation, else the built-in one. */
-export const pickTemplate = (templates: CapturedInviteTemplate[]) =>
-  templates.find(isUsableTemplate) ?? BUILTIN_INVITE_TEMPLATE
+export const pickTemplate = (templates: CapturedInviteTemplate[]): CapturedInviteTemplate =>
+  templates.map(sanitizeTemplate).find((t): t is CapturedInviteTemplate => !!t) ?? BUILTIN_INVITE_TEMPLATE
 
 const PAGE_KEY = /page|profile|target|object|entity|node/i
+
+/**
+ * Ids of the Page inside captured variables: numeric ids under a page-like
+ * key, or the only id left that is neither the sender nor an invitee.
+ */
+function capturedPageIds(variables: unknown, actorUid: string): Set<string> {
+  const inviteePaths = new Set(findInviteeArrays(variables).map((p) => p.join(".")))
+  const otherIds = new Set<string>()
+  const pageKeyed = new Set<string>()
+  const walk = (node: any, path: string[], key: string) => {
+    if (inviteePaths.has(path.join("."))) return
+    if (typeof node === "string" && isNumericId(node)) {
+      if (node !== actorUid) {
+        otherIds.add(node)
+        if (PAGE_KEY.test(key)) pageKeyed.add(node)
+      } else if (PAGE_KEY.test(key) && key !== "actor_id") pageKeyed.add(node)
+      return
+    }
+    if (node && typeof node === "object")
+      for (const [k, v] of Object.entries(node)) walk(v, [...path, k], k)
+  }
+  walk(variables, [], "")
+  return pageKeyed.size ? pageKeyed : otherIds.size === 1 ? otherIds : new Set<string>()
+}
 
 /**
  * Rebuilds a captured invite mutation for another Page and other invitees:
@@ -77,30 +137,14 @@ export function buildVariables(
   const vars = JSON.parse(JSON.stringify(template.variables ?? {}))
   const inviteePaths = new Set(findInviteeArrays(vars).map((p) => p.join(".")))
 
-  // Pass 1: collect the ids that are neither the actor nor invitees
-  const otherIds = new Set<string>()
-  const pageKeyed = new Set<string>()
-  const walk = (node: any, path: string[], key: string) => {
-    if (inviteePaths.has(path.join("."))) return
-    if (typeof node === "string" && isNumericId(node)) {
-      if (node !== template.actorUid) {
-        otherIds.add(node)
-        if (PAGE_KEY.test(key)) pageKeyed.add(node)
-      }
-      return
-    }
-    if (node && typeof node === "object")
-      for (const [k, v] of Object.entries(node)) walk(v, [...path, k], k)
-  }
-  walk(vars, [], "")
-  const capturedPageIds = pageKeyed.size ? pageKeyed : otherIds.size === 1 ? otherIds : new Set<string>()
+  const pageIds = capturedPageIds(vars, template.actorUid)
 
   // Pass 2: rewrite
   const rewrite = (node: any, path: string[]): any => {
     if (inviteePaths.has(path.join("."))) return [...opts.inviteeIds]
     if (typeof node === "string" && isNumericId(node)) {
       if (node === template.actorUid) return opts.actorUid
-      if (capturedPageIds.has(node)) return opts.pageId
+      if (pageIds.has(node)) return opts.pageId
       return node
     }
     if (Array.isArray(node)) return node.map((v, i) => rewrite(v, [...path, String(i)]))

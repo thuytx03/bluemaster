@@ -37,7 +37,8 @@ import {
   filterCandidates,
   isOnPage,
   nameAllowed,
-  parseInviteeTokens
+  parseInviteeTokens,
+  parseUidList
 } from "src/modules/automation/utils/page-inviter.util"
 import { pickTemplate } from "src/modules/automation/utils/page-invite-template.util"
 import { chromeUtils } from "src/utils/chrome.util"
@@ -71,6 +72,14 @@ export function resolveEngine(
   if (page.id) return "api"
   return onPage ? "dom" : "need_open_page"
 }
+
+/**
+ * The on-page engine only sees names: it can stand in for the api engine only
+ * when nothing in the audience is uid-based (picked people, never-invite uids)
+ * or needs data the dialog lacks (gender).
+ */
+export const domCanHonour = (audience: PageInviterConfig["audience"]) =>
+  audience.source === "all" && parseUidList(audience.excludeUids).length === 0 && audience.gender === "all"
 
 /** Last config read in this page: reopening the tool renders at once instead of flashing a spinner */
 let cachedConfig: PageInviterConfig | null = null
@@ -109,11 +118,20 @@ export function usePageInviter() {
     if (profile?.uid) getTodayCount(profile.uid).then(setTodayCount)
   }, [profile?.uid, runState])
 
-  const setConfig = useCallback((next: PageInviterConfig) => {
-    cachedConfig = next
-    setConfigState(next)
-    saveConfig(next)
-  }, [])
+  /** Accepts a value or an updater: async callers use `prev => …` so they never write back a stale config */
+  const setConfig = useCallback(
+    (next: PageInviterConfig | ((prev: PageInviterConfig) => PageInviterConfig)) => {
+      setConfigState((prev) => {
+        const value = typeof next === "function" ? (prev ? next(prev) : prev) : next
+        if (value && value !== prev) {
+          cachedConfig = value
+          saveConfig(value)
+        }
+        return value
+      })
+    },
+    []
+  )
 
   const template = pickTemplate(templates)
 
@@ -127,6 +145,8 @@ export function usePageInviter() {
       runRef.current = token
       pausedRef.current = false
       const aborted = () => token.aborted
+      /** false once Back / a new run replaced this run: it must not write into their UI */
+      const live = () => runRef.current === token
 
       const waitIfPaused = async () => {
         while (pausedRef.current && !token.aborted) await delay(200)
@@ -148,8 +168,10 @@ export function usePageInviter() {
             continue
           }
           const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
-          setCountdown(left)
-          setStatusMsg(t("page_inviter_status_countdown", { label, seconds: left }))
+          if (live()) {
+            setCountdown(left)
+            setStatusMsg(t("page_inviter_status_countdown", { label, seconds: left }))
+          }
           if (left === 0) break
           await delay(Math.min(1000, deadline - Date.now()))
         }
@@ -200,6 +222,7 @@ export function usePageInviter() {
 
         let engine = resolveEngine(cfg, page)
         const pushLog = (log: Omit<InviteLog, "ts" | "pageId" | "pageName">) =>
+          live() &&
           setLogs((prev) => [
             { ts: Date.now(), pageId: page.id, pageName: page.name, ...log },
             ...prev
@@ -283,7 +306,7 @@ export function usePageInviter() {
             safety.perPageCap > 0 ? safety.perPageCap - pageSent : Infinity
           )
 
-          setStatusMsg(t("page_inviter_status_sending", { page: page.name, engine: engine.toUpperCase() }))
+          if (live()) setStatusMsg(t("page_inviter_status_sending", { page: page.name, engine: engine.toUpperCase() }))
           let ok = false
           let blocked = false
           let msg = ""
@@ -320,9 +343,8 @@ export function usePageInviter() {
               batchSize: room,
               allow: (name) => nameAllowed(name, audience, history.invited),
               isAborted: aborted,
-              onStatus: (name) => setStatusMsg(t("page_inviter_status_ticked", { name }))
+              onStatus: (name) => live() && setStatusMsg(t("page_inviter_status_ticked", { name }))
             })
-            if (token.aborted) break
             if (res.kind === "exhausted") {
               reason = "exhausted"
               break
@@ -335,7 +357,9 @@ export function usePageInviter() {
               invitedKeys = res.names.map((n) => `name:${n}`)
             }
           }
-          if (token.aborted) break
+          // a send that finished is recorded even if Stop was pressed meanwhile:
+          // the invites went out and must count toward caps and history
+          if (token.aborted && !ok) break
 
           batches++
           if (ok) {
@@ -350,7 +374,8 @@ export function usePageInviter() {
             failedBatches++
           }
           pushLog({ invitees: invitedLabels, ok, engine, msg: ok ? t("page_inviter_log_sent", { count: invitedKeys.length }) : msg })
-          setProgress((p) => ({ ...p, pageIndex: pi, pageTotal: cfg.pages.length, sent, failedBatches, today, pageSent }))
+          if (live()) setProgress((p) => ({ ...p, pageIndex: pi, pageTotal: cfg.pages.length, sent, failedBatches, today, pageSent }))
+          if (token.aborted) break
 
           if (blocked) {
             reason = "blocked"
@@ -359,10 +384,14 @@ export function usePageInviter() {
           if (consecutiveFails >= Math.max(1, safety.maxConsecutiveFails)) {
             // auto: a stale api template falls back to the dialog when the Page is open
             if (cfg.engine === "auto" && engine === "api" && isOnPage(location.href, page)) {
-              engine = "dom"
-              consecutiveFails = 0
-              pushLog({ invitees: [], ok: false, engine: "dom", msg: t("page_inviter_log_fallback_dom") })
-              continue
+              if (domCanHonour(audience)) {
+                engine = "dom"
+                consecutiveFails = 0
+                pushLog({ invitees: [], ok: false, engine: "dom", msg: t("page_inviter_log_fallback_dom") })
+                continue
+              }
+              // switching would ignore the picked people / uid filters and invite anyone
+              pushLog({ invitees: [], ok: false, engine, msg: t("page_inviter_log_no_fallback") })
             }
             reason = "too_many_fails"
             break
@@ -456,6 +485,8 @@ export function usePageInviter() {
   }, [])
   const reset = useCallback(() => {
     runRef.current.aborted = true
+    // detach the old run: whatever it still finishes no longer reaches this screen
+    runRef.current = { aborted: true }
     pausedRef.current = false
     setRunState("idle")
     setLogs([])

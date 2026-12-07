@@ -42,6 +42,22 @@ export const DEFAULT_PAGE_INVITER_CONFIG: PageInviterConfig = {
 
 export const todayKey = () => dayjs().format("YYYY-MM-DD")
 
+let localChain: Promise<unknown> = Promise.resolve()
+
+/**
+ * Runs a read-modify-write of Page Inviter storage alone. `navigator.locks`
+ * is shared by every facebook.com tab, so two tabs (or the history view and a
+ * running batch) cannot overwrite each other's update; a promise chain covers
+ * browsers without it.
+ */
+function exclusive<T>(fn: () => Promise<T>): Promise<T> {
+  if (typeof navigator !== "undefined" && navigator.locks?.request)
+    return navigator.locks.request("bluemaster-page-inviter-storage", fn) as Promise<T>
+  const next = localChain.then(fn, fn)
+  localChain = next.catch(() => undefined)
+  return next
+}
+
 // ---------------------------------------------------------------- templates
 
 export async function getTemplates(): Promise<CapturedInviteTemplate[]> {
@@ -56,12 +72,14 @@ export async function getTemplates(): Promise<CapturedInviteTemplate[]> {
 export async function saveTemplate(
   template: CapturedInviteTemplate
 ): Promise<void> {
-  const list = await getTemplates()
-  const next = [
-    template,
-    ...list.filter((t) => t.friendlyName !== template.friendlyName)
-  ].slice(0, MAX_TEMPLATES)
-  await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_TEMPLATES, next)
+  return exclusive(async () => {
+    const list = await getTemplates()
+    const next = [
+      template,
+      ...list.filter((t) => t.friendlyName !== template.friendlyName)
+    ].slice(0, MAX_TEMPLATES)
+    await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_TEMPLATES, next)
+  })
 }
 
 export async function clearTemplates(): Promise<void> {
@@ -112,30 +130,36 @@ export async function getAllHistory(): Promise<HistoryStore> {
 
 /** Marks people as invited to a Page (uids, or `name:<name>` keys). */
 export async function markInvited(key: string, ids: string[]): Promise<void> {
-  if (!ids.length) return
-  const store = await readHistory()
-  const entry = store[key] ?? { invited: {}, runs: [] }
-  const now = Date.now()
-  for (const id of ids) entry.invited[id] = now
-  store[key] = entry
-  await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_HISTORY, store)
+  return exclusive(async () => {
+    if (!ids.length) return
+    const store = await readHistory()
+    const entry = store[key] ?? { invited: {}, runs: [] }
+    const now = Date.now()
+    for (const id of ids) entry.invited[id] = now
+    store[key] = entry
+    await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_HISTORY, store)
+  })
 }
 
 export async function addRunSummary(
   key: string,
   summary: InviteRunSummary
 ): Promise<void> {
-  const store = await readHistory()
-  const entry = store[key] ?? { invited: {}, runs: [] }
-  entry.runs = [summary, ...entry.runs].slice(0, MAX_RUNS_PER_PAGE)
-  store[key] = entry
-  await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_HISTORY, store)
+  return exclusive(async () => {
+    const store = await readHistory()
+    const entry = store[key] ?? { invited: {}, runs: [] }
+    entry.runs = [summary, ...entry.runs].slice(0, MAX_RUNS_PER_PAGE)
+    store[key] = entry
+    await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_HISTORY, store)
+  })
 }
 
 export async function clearPageHistory(key: string): Promise<void> {
-  const store = await readHistory()
-  delete store[key]
-  await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_HISTORY, store)
+  return exclusive(async () => {
+    const store = await readHistory()
+    delete store[key]
+    await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_HISTORY, store)
+  })
 }
 
 // ---------------------------------------------------------------- daily cap
@@ -157,10 +181,12 @@ export async function addTodayCount(
   accountUid: string,
   n: number
 ): Promise<number> {
-  const daily = await readDaily()
-  daily.byAccount[accountUid] = (daily.byAccount[accountUid] ?? 0) + n
-  await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_DAILY, daily)
-  return daily.byAccount[accountUid]
+  return exclusive(async () => {
+    const daily = await readDaily()
+    daily.byAccount[accountUid] = (daily.byAccount[accountUid] ?? 0) + n
+    await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_DAILY, daily)
+    return daily.byAccount[accountUid]
+  })
 }
 
 // ---------------------------------------------------------------- saved lists
@@ -179,18 +205,22 @@ export async function getSavedLists(): Promise<SavedInviteList[]> {
 
 /** Creates or replaces a list (same id, or same name for manual lists); auto list stays first. */
 export async function saveList(list: SavedInviteList): Promise<SavedInviteList[]> {
-  const lists = (await getSavedLists()).filter(
-    (l) => l.id !== list.id && (list.auto || l.auto || l.name !== list.name)
-  )
-  const next = [list, ...lists]
-    .sort((a, b) => Number(!!b.auto) - Number(!!a.auto))
-    .slice(0, MAX_SAVED_LISTS)
-  await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_SAVED_LISTS, next)
-  return next
+  return exclusive(async () => {
+    const lists = (await getSavedLists()).filter(
+      (l) => l.id !== list.id && (list.auto || l.auto || l.name !== list.name)
+    )
+    const next = [list, ...lists]
+      .sort((a, b) => Number(!!b.auto) - Number(!!a.auto))
+      .slice(0, MAX_SAVED_LISTS)
+    await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_SAVED_LISTS, next)
+    return next
+  })
 }
 
 export async function deleteList(id: string): Promise<SavedInviteList[]> {
-  const next = (await getSavedLists()).filter((l) => l.id !== id)
-  await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_SAVED_LISTS, next)
-  return next
+  return exclusive(async () => {
+    const next = (await getSavedLists()).filter((l) => l.id !== id)
+    await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_SAVED_LISTS, next)
+    return next
+  })
 }

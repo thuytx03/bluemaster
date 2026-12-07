@@ -1921,5 +1921,6 @@
     "page_inviter_hint_no_people": "Nobody to invite in step 2: pick people not invited yet",
     "page_inviter_keep_open": "Keep this Facebook tab open while inviting. Closing or reloading it stops the run.",
     "page_inviter_not_invitable": "{{count}} chosen people were already invited or follow the Page ({{names}}); they will be skipped.",
-    "page_inviter_drop_not_invitable": "Remove them"
+    "page_inviter_drop_not_invitable": "Remove them",
+    "page_inviter_log_no_fallback": "The API keeps failing. Not switching to On-page: it cannot honour picked people, UID or gender filters, so this Page stops."
 }

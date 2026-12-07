@@ -58,11 +58,13 @@ export function FriendPicker({ pages, value, disabled, onChange, onLoaded }: Pro
   // load the list as soon as the picker shows (and when another Page is chosen)
   useEffect(() => {
     // a list fetched moments ago is shown at once (no spinner flash when switching modes)
+    // a failure on another Page must not block loading this one
+    setError(false)
     const cached = peekInvitableFriends(pageId)
     if (cached) {
       setFriends(cached.friends)
       onLoaded?.(cached.friends)
-    } else if (pageId && !loading && !error) load()
+    } else if (pageId && !loading) load()
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pageId])
 

@@ -21,7 +21,7 @@ import { activate as fbAddVideoControlBtn } from 'src/modules/auto-run/features/
 import { activate as fbFeedFocus } from 'src/modules/auto-run/features/facebook/feed-focus.feature'
 import { PAGE_INVITE_CAPTURED_EVENT } from 'src/modules/auto-run/features/facebook/page-invite-capture.feature'
 import { saveTemplate } from 'src/modules/automation/services/page-inviter-storage.service'
-import type { CapturedInviteTemplate } from 'src/modules/automation/types/page-inviter.types'
+import { sanitizeTemplate } from 'src/modules/automation/utils/page-invite-template.util'
 
 const isolatedActivators: Partial<Record<AutoRunFeatureId, () => (() => void)>> = {
     fb_addDownloadVideoBtn: fbAddDownloadVideoBtn,
@@ -65,8 +65,9 @@ if (location.hostname === 'www.facebook.com') {
 if (location.hostname === 'www.facebook.com') {
     window.addEventListener(PAGE_INVITE_CAPTURED_EVENT, (e) => {
         try {
-            const template = JSON.parse(String((e as CustomEvent).detail)) as CapturedInviteTemplate
-            if (template?.docId && template.friendlyName) {
+            // any page script can fire this event: only a well-formed, successful Page-invite request is kept
+            const template = sanitizeTemplate(JSON.parse(String((e as CustomEvent).detail)))
+            if (template) {
                 saveTemplate(template)
                 console.log(`[Bluemaster] page invite request learnt: ${template.friendlyName}`)
             }

@@ -1921,5 +1921,6 @@
     "page_inviter_hint_no_people": "Chưa có ai để mời ở Bước 2: chọn người chưa được mời",
     "page_inviter_keep_open": "Giữ tab Facebook này mở trong lúc mời. Đóng tab hoặc tải lại trang sẽ dừng việc mời.",
     "page_inviter_not_invitable": "{{count}} người đã chọn đã được mời hoặc đã theo dõi trang ({{names}}), sẽ tự bỏ qua.",
-    "page_inviter_drop_not_invitable": "Bỏ khỏi danh sách"
+    "page_inviter_drop_not_invitable": "Bỏ khỏi danh sách",
+    "page_inviter_log_no_fallback": "API lỗi liên tục. Không chuyển sang chế độ Giao diện vì Giao diện không áp dụng được danh sách người đã chọn / lọc UID / giới tính, nên dừng trang này."
 }

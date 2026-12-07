@@ -34,11 +34,13 @@ const AutoNavToScraper = () => {
 const NOT_RESTORED = [APP_ROUTES.AUTH.LOGIN, APP_ROUTES.AUTH.REGISTER, APP_ROUTES.AUTH.FORGOT_PASSWORD]
 
 /**
- * Remembers the panel's screen across page loads: the MemoryRouter always
- * starts on "/", so the last saved route is reopened once on start (only if
- * nothing else navigated meanwhile), and every later screen change is saved.
+ * Remembers the panel's screen across page loads. The MemoryRouter starts on
+ * "/"; the saved screen is reopened the first time the panel opens, not at
+ * page load: the panel is always mounted (only hidden), so restoring early
+ * would run that tool's loading effects on every facebook.com load. A screen
+ * opened by another script first (e.g. a running UID scan) wins.
  */
-const RouteMemory = () => {
+const RouteMemory = ({ isOpen }: { isOpen: boolean }) => {
   const navigate = useNavigate()
   const location = useLocation()
   const current = `${location.pathname}${location.search}`
@@ -46,22 +48,23 @@ const RouteMemory = () => {
   useEffect(() => {
     currentRef.current = current
   }, [current])
-  /** false until the saved screen has been read: nothing is saved before that */
+  /** false until the saved screen has been handled: nothing is saved before that */
   const restored = useRef(false)
 
   useEffect(() => {
+    if (!isOpen || restored.current) return
     chromeUtils.getStorage<string>(EStorageKey.LAST_ROUTE).then((saved) => {
+      if (restored.current) return
       const canRestore =
         !!saved &&
         saved !== "/" &&
         saved.startsWith("/") &&
         !NOT_RESTORED.some((r) => saved.startsWith(r)) &&
-        // another start-up navigation (e.g. a running UID scan) wins over the saved screen
         currentRef.current === "/"
-      if (canRestore) navigate(saved, { replace: true })
       restored.current = true
+      if (canRestore) navigate(saved, { replace: true })
     })
-  }, [navigate])
+  }, [isOpen, navigate])
 
   useEffect(() => {
     if (!restored.current) return
@@ -351,7 +354,7 @@ const RootContent = () => {
         <ErrorBoundary name="Root">
             <MemoryRouter>
               <AutoNavToScraper />
-              <RouteMemory />
+              <RouteMemory isOpen={isOpen} />
               <OpenSidebarListener onOpen={openPanel} />
               <div
                 className={`bluemaster-root ${isResizing ? "bm-select-none" : ""}`}

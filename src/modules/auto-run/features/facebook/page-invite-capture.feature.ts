@@ -8,13 +8,10 @@
  * blocked or changed: requests are only read.
  */
 import { hookFetch, hookXHR } from "src/modules/auto-run/utils/ajax-hook.util"
-import { countTemplateInvitees } from "src/modules/automation/utils/page-invite-template.util"
+import { countTemplateInvitees, isPageInviteMutationName } from "src/modules/automation/utils/page-invite-template.util"
 
 export const PAGE_INVITE_CAPTURED_EVENT = "bluemaster:page-invite-captured"
 
-const INVITE_NAME = /invite/i
-/** Invite flows that are not "like this Page" */
-const OTHER_INVITE = /group|event|messenger|call|room|channel|community|live|collab|admin|moderator|role/i
 
 const bodyToString = (body: unknown): string => {
   if (!body) return ""
@@ -45,8 +42,7 @@ function inspect(url: string, rawBody: unknown, responseText: string) {
   const params = new URLSearchParams(raw)
   const friendlyName = params.get("fb_api_req_friendly_name") ?? ""
   const docId = params.get("doc_id") ?? ""
-  if (!docId || !INVITE_NAME.test(friendlyName) || OTHER_INVITE.test(friendlyName)) return
-  if (!/mutation/i.test(friendlyName)) return
+  if (!docId || !isPageInviteMutationName(friendlyName)) return
 
   let variables: unknown = {}
   try {

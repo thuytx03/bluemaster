@@ -48,12 +48,12 @@ export function PageInviterPanel() {
     />
   ) : (
     <div className="bm-flex bm-flex-col bm-gap-3">
-      <PageTargetsSection config={config} onChange={(pages) => setConfig({ ...config, pages })} />
+      <PageTargetsSection config={config} onChange={(update) => setConfig((prev) => ({ ...prev, pages: update(prev.pages) }))} />
       <AudienceSection
         audience={config.audience}
         engine={config.engine}
         pages={config.pages}
-        onChange={(audience) => setConfig({ ...config, audience })}
+        onChange={(update) => setConfig((prev) => ({ ...prev, audience: update(prev.audience) }))}
         onInvitable={setInvitable}
       />
       <StartSection
@@ -61,8 +61,8 @@ export function PageInviterPanel() {
         invitable={config.audience.source === "list" ? invitable : null}
         todayCount={inviter.todayCount}
         runnableCount={runnable.length}
-        onEngine={(engine) => setConfig({ ...config, engine })}
-        onSafety={(safety) => setConfig({ ...config, safety })}
+        onEngine={(engine) => setConfig((prev) => ({ ...prev, engine }))}
+        onSafety={(safety) => setConfig((prev) => ({ ...prev, safety }))}
         onStart={() => inviter.run(config)}
       />
     </div>

@@ -105,13 +105,20 @@ function listScroller(dialog: HTMLElement): HTMLElement | null {
   return null
 }
 
-function dialogBlocked(dialog: HTMLElement | null): string | null {
-  const scope = dialog ?? document.querySelector('[role="alertdialog"]')
+/** A limit / block message inside one element (the invite dialog, or an alert it raised) */
+function blockedText(scope: HTMLElement | null): string | null {
   if (!scope) return null
-  const text = norm((scope as HTMLElement).innerText)
-  const hit = BLOCK_NORM.find((b) => text.includes(b))
-  return hit ? (scope as HTMLElement).innerText.split("\n").slice(0, 3).join(" ") : null
+  const text = norm(scope.innerText)
+  return BLOCK_NORM.some((b) => text.includes(b)) ? scope.innerText.split("\n").slice(0, 3).join(" ") : null
 }
+
+const dialogBlocked = (dialog: HTMLElement) => blockedText(dialog)
+
+/** An alert Facebook raised right after our send (checked only then, so unrelated page alerts are ignored) */
+const alertAfterSend = () =>
+  Array.from(document.querySelectorAll<HTMLElement>('[role="alertdialog"]'))
+    .map(blockedText)
+    .find(Boolean) ?? null
 
 /** Name shown next to a friend checkbox */
 function checkboxName(cb: HTMLElement): string {
@@ -157,10 +164,7 @@ export async function inviteBatchDom(opts: {
 }): Promise<DomStepResult> {
   const dialog = await openInviteDialog(opts.isAborted)
   if (opts.isAborted()) return { kind: "error", msg: "aborted" }
-  if (!dialog) {
-    const blocked = dialogBlocked(null)
-    return blocked ? { kind: "blocked", msg: blocked } : { kind: "error", msg: "invite_dialog_not_found" }
-  }
+  if (!dialog) return { kind: "error", msg: "invite_dialog_not_found" }
   const blockedBefore = dialogBlocked(dialog)
   if (blockedBefore) return { kind: "blocked", msg: blockedBefore }
 
@@ -195,9 +199,15 @@ export async function inviteBatchDom(opts: {
       }
       box.scrollIntoView({ block: "nearest" })
       box.click()
+      await delay(randomInt(300, 1100))
+      // count only ticks Facebook accepted; never retry the same box
+      if (box.getAttribute("aria-checked") !== "true") {
+        skipped.add(box)
+        continue
+      }
+      skipped.add(box)
       picked.push(name)
       opts.onStatus?.(name)
-      await delay(randomInt(300, 1100))
     }
   }
 
@@ -225,5 +235,9 @@ export async function inviteBatchDom(opts: {
 
   if (outcome && typeof outcome === "object") return { kind: "blocked", msg: outcome.blocked }
   if (!outcome) return { kind: "error", msg: "send_not_confirmed" }
+  // the dialog may close because Facebook refused the send: look for its alert
+  await delay(800)
+  const refused = alertAfterSend()
+  if (refused) return { kind: "blocked", msg: refused }
   return { kind: "sent", names: picked }
 }

@@ -31,7 +31,8 @@ import {
 interface Props {
   config: PageInviterConfig
   disabled?: boolean
-  onChange: (pages: InviteTargetPage[]) => void
+  /** Updater form: async results apply to the latest list, never to a stale copy */
+  onChange: (update: (prev: InviteTargetPage[]) => InviteTargetPage[]) => void
 }
 
 export function PageTargetsSection({ config, disabled, onChange }: Props) {
@@ -57,8 +58,8 @@ export function PageTargetsSection({ config, disabled, onChange }: Props) {
     Promise.all(stale.map((p) => fetchPageProfile(p.id))).then((profiles) => {
       const byId = new Map(stale.map((p, i) => [p.id, profiles[i]]))
       if (![...byId.values()].some(Boolean)) return
-      onChange(
-        pages.map((p) => {
+      onChange((prev) =>
+        prev.map((p) => {
           const prof = byId.get(p.id)
           return prof ? { ...p, name: prof.name, avatar: prof.avatar ?? p.avatar } : p
         })
@@ -70,7 +71,11 @@ export function PageTargetsSection({ config, disabled, onChange }: Props) {
   const addPages = (list: InviteTargetPage[]) => {
     const seen = new Set(pages.map((p) => p.id || p.url))
     const fresh = list.filter((p) => !seen.has(p.id || p.url))
-    if (fresh.length) onChange([...pages, ...fresh])
+    if (fresh.length)
+      onChange((prev) => {
+        const have = new Set(prev.map((p) => p.id || p.url))
+        return [...prev, ...fresh.filter((p) => !have.has(p.id || p.url))]
+      })
     return fresh.length
   }
 
@@ -105,8 +110,8 @@ export function PageTargetsSection({ config, disabled, onChange }: Props) {
 
   /** Click a managed Page: add it, or remove it when it is already in the list */
   const toggleManagedPage = (page: InviteTargetPage) => {
-    if (addedIds.has(page.id)) onChange(pages.filter((p) => p.id !== page.id))
-    else onChange([...pages, page])
+    if (addedIds.has(page.id)) onChange((prev) => prev.filter((p) => p.id !== page.id))
+    else addPages([page])
   }
 
   const addAllManaged = () => addPages(shownManaged)
@@ -267,7 +272,7 @@ export function PageTargetsSection({ config, disabled, onChange }: Props) {
                 variant="ghost"
                 label={t("page_inviter_button_remove")}
                 disabled={disabled}
-                onClick={() => onChange(pages.filter((_, j) => j !== i))}>
+                onClick={() => onChange((prev) => prev.filter((p) => (p.id || p.url) !== (page.id || page.url)))}>
                 <Trash2 size={13} />
               </IconButton>
             </li>
