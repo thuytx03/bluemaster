@@ -2,7 +2,7 @@ import cssText from "data-text:~style.css"
 import sonnerStyles from "data-text:sonner/dist/styles.css"
 import type { PlasmoCSConfig, PlasmoGetShadowHostId } from "plasmo"
 import React, { useCallback, useEffect, useRef, useState } from "react"
-import { MemoryRouter, useNavigate } from "react-router-dom"
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom"
 import { Toaster } from "sonner"
 
 import "src/i18n"
@@ -27,6 +27,48 @@ const AutoNavToScraper = () => {
       }
     })
   }, [navigate])
+  return null
+}
+
+/** Screens never restored (sign-in flow) */
+const NOT_RESTORED = [APP_ROUTES.AUTH.LOGIN, APP_ROUTES.AUTH.REGISTER, APP_ROUTES.AUTH.FORGOT_PASSWORD]
+
+/**
+ * Remembers the panel's screen across page loads: the MemoryRouter always
+ * starts on "/", so the last saved route is reopened once on start (only if
+ * nothing else navigated meanwhile), and every later screen change is saved.
+ */
+const RouteMemory = () => {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const current = `${location.pathname}${location.search}`
+  const currentRef = useRef(current)
+  useEffect(() => {
+    currentRef.current = current
+  }, [current])
+  /** false until the saved screen has been read: nothing is saved before that */
+  const restored = useRef(false)
+
+  useEffect(() => {
+    chromeUtils.getStorage<string>(EStorageKey.LAST_ROUTE).then((saved) => {
+      const canRestore =
+        !!saved &&
+        saved !== "/" &&
+        saved.startsWith("/") &&
+        !NOT_RESTORED.some((r) => saved.startsWith(r)) &&
+        // another start-up navigation (e.g. a running UID scan) wins over the saved screen
+        currentRef.current === "/"
+      if (canRestore) navigate(saved, { replace: true })
+      restored.current = true
+    })
+  }, [navigate])
+
+  useEffect(() => {
+    if (!restored.current) return
+    if (NOT_RESTORED.some((r) => current.startsWith(r))) return
+    chromeUtils.setStorage(EStorageKey.LAST_ROUTE, current)
+  }, [current])
+
   return null
 }
 
@@ -309,6 +351,7 @@ const RootContent = () => {
         <ErrorBoundary name="Root">
             <MemoryRouter>
               <AutoNavToScraper />
+              <RouteMemory />
               <OpenSidebarListener onOpen={openPanel} />
               <div
                 className={`bluemaster-root ${isResizing ? "bm-select-none" : ""}`}

@@ -34,6 +34,8 @@ export interface IFbRequestConfig {
 // ==================== PAGE / FANPAGE ====================
 export interface IFanpage {
   id: string
+  /** Profile id of a Page (new Pages experience); `id` is its legacy delegate page id */
+  profileId?: string
   name: string
   avatar: string
   type: 'page' | 'profile'

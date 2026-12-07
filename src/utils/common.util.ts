@@ -6,6 +6,13 @@ import useAuthStore from "src/stores/auth.store"
 export const delay = (ms: number) =>
   new Promise((resolve) => setTimeout(resolve, ms))
 
+/** Random integer between two bounds, both included (order-insensitive). */
+export const randomInt = (a: number, b: number) => {
+  const lo = Math.min(a, b)
+  const hi = Math.max(a, b)
+  return Math.floor(Math.random() * (hi - lo + 1)) + lo
+}
+
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs))
 }

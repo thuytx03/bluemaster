@@ -427,6 +427,15 @@ const downloadForbiddenMedia = async (
   return downloadForbiddenMediaWithChromeApi(mediaUrl, filename, config)
 }
 
+/** Calls `onChange` with the new value whenever one chrome.storage.local key changes; returns the unsubscribe. */
+const onStorageChange = <T>(key: string, onChange: (value: T | null) => void): (() => void) => {
+  const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
+    if (area === "local" && key in changes) onChange((changes[key].newValue as T) ?? null)
+  }
+  chrome.storage.onChanged.addListener(listener)
+  return () => chrome.storage.onChanged.removeListener(listener)
+}
+
 export const chromeUtils = {
   setCookie,
   getCookie,
@@ -437,6 +446,7 @@ export const chromeUtils = {
   getStorage,
   setStorage,
   removeStorage,
+  onStorageChange,
   setSessionStorage,
   getSessionStorage,
   removeSessionStorage,

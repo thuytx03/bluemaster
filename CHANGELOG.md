@@ -4,6 +4,14 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+### Added
+- **Page Inviter** (Automation): invite friends to like / follow your Pages in three steps (Pages → people → start). Pages come from the ones you manage, the open tab, or an id / username / link. Invite everyone not invited yet (optional name, gender and never-invite filters) or pick people from the list Facebook's own invite dialog shows, paste UIDs or profile links (usernames are converted to UIDs), and reuse saved lists, including the people invited by the last run. Invites go through Facebook's invite API (built in, and refreshed from the page whenever Facebook changes it) or by driving the invite dialog on the open Page; Auto falls back to the dialog when the API keeps failing. A queue of Pages, batch size, random delays, long rests, per-Page and daily caps, a stop on repeated failures or on Facebook's limit, pause / resume, a live log, per-Page history and CSV export. Rewritten from scratch (inspired by a third-party extension without a license; none of its code is used).
+- The panel reopens on the screen you used last.
+- Shared helpers: `randomInt` (utils/common.util), `chromeUtils.onStorageChange`, `parseFbLink` moved to `facebook/utils/fb-link.util` (Feed Focus re-exports it), and the shared UI `LabelTip` (label + help tooltip, now also used by the delay settings) and `Disclosure` (foldable section).
+
+### Changed
+- The managed-Pages list (Inbox) also returns each Page's profile id, which invite / follow APIs need.
+
 ## [1.2.0] - 2026-12-07
 
 ### Added

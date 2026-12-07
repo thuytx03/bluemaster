@@ -71,9 +71,8 @@ export function processContent(
   return s
 }
 
-export function randInt(lo: number, hi: number): number {
-  return Math.floor(Math.random() * (hi - lo + 1)) + lo
-}
+/** Kept as an alias of the shared helper for existing callers */
+export { randomInt as randInt } from "src/utils/common.util"
 
 export function nowTs(): string {
   return new Date().toLocaleTimeString("vi-VN", {

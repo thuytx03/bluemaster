@@ -1,6 +1,5 @@
 import {
   ChevronDown,
-  HelpCircle,
   RotateCcw,
   ShieldCheck,
   SlidersHorizontal
@@ -15,7 +14,7 @@ import {
   saveDelayConfig,
   type DelayConfig
 } from "src/modules/facebook/utils/delay-config.util"
-import { Badge, Button, cn, NumberInput, Tooltip } from "src/modules/shared/ui"
+import { Badge, Button, cn, LabelTip, NumberInput } from "src/modules/shared/ui"
 
 interface FacebookDelayConfigProps {
   /** localStorage key — must be unique per module */
@@ -90,12 +89,8 @@ export function FacebookDelayConfig({
 
   const field = (key: keyof DelayConfig, label: string, tip: string) => (
     <label className="bm-flex bm-flex-col bm-gap-1">
-      <span className="bm-flex bm-items-center bm-gap-1 bm-text-[11.5px] bm-font-medium bm-text-fg-muted">
-        {t(label)}
-        <Tooltip
-          content={<span className="bm-block bm-max-w-[240px]">{t(tip)}</span>}>
-          <HelpCircle size={12} className="bm-text-fg-subtle" />
-        </Tooltip>
+      <span className="bm-text-[11.5px] bm-font-medium bm-text-fg-muted">
+        <LabelTip tip={t(tip)}>{t(label)}</LabelTip>
       </span>
       <NumberInput size="sm" min={0} value={config[key]} onChange={set(key)} />
     </label>

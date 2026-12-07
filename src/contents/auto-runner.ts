@@ -19,6 +19,9 @@ import type { AutoRunFeatureId } from 'src/modules/auto-run/auto-run.types'
 import { activate as fbAddDownloadVideoBtn } from 'src/modules/auto-run/features/facebook/add-download-video-btn.feature'
 import { activate as fbAddVideoControlBtn } from 'src/modules/auto-run/features/facebook/add-video-control-btn.feature'
 import { activate as fbFeedFocus } from 'src/modules/auto-run/features/facebook/feed-focus.feature'
+import { PAGE_INVITE_CAPTURED_EVENT } from 'src/modules/auto-run/features/facebook/page-invite-capture.feature'
+import { saveTemplate } from 'src/modules/automation/services/page-inviter-storage.service'
+import type { CapturedInviteTemplate } from 'src/modules/automation/types/page-inviter.types'
 
 const isolatedActivators: Partial<Record<AutoRunFeatureId, () => (() => void)>> = {
     fb_addDownloadVideoBtn: fbAddDownloadVideoBtn,
@@ -56,4 +59,19 @@ if (location.hostname === 'www.facebook.com') {
     } catch (e) {
         console.warn('[Bluemaster] feed focus failed to start:', e)
     }
+}
+
+// Page Inviter: store the invite mutations the MAIN world captured
+if (location.hostname === 'www.facebook.com') {
+    window.addEventListener(PAGE_INVITE_CAPTURED_EVENT, (e) => {
+        try {
+            const template = JSON.parse(String((e as CustomEvent).detail)) as CapturedInviteTemplate
+            if (template?.docId && template.friendlyName) {
+                saveTemplate(template)
+                console.log(`[Bluemaster] page invite request learnt: ${template.friendlyName}`)
+            }
+        } catch {
+            /* ignore malformed events */
+        }
+    })
 }
