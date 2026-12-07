@@ -25,14 +25,18 @@ type Store = Record<string, StoredIdentity>
 /**
  * Identities belonging to `ownerUid` (default: the verified account), so a
  * browser shared by several Facebook accounts never mixes their groups.
- * Entries saved before `ownerUid` existed belong to their own uid.
+ * Entries saved before `ownerUid` existed: a profile belongs to itself; a
+ * Page's admin is unknown, so it stays visible to every account (as before)
+ * until it is synced again and gets its owner.
  * Without any account every entry is returned (previous behaviour).
  */
 function scoped(store: Store, ownerUid = getMyUid()): Store {
   if (!ownerUid) return store
   const out: Store = {}
-  for (const [uid, entry] of Object.entries(store))
-    if ((entry.ownerUid ?? entry.uid ?? uid) === ownerUid) out[uid] = entry
+  for (const [uid, entry] of Object.entries(store)) {
+    const owner = entry.ownerUid ?? (entry.type === "page" ? null : (entry.uid ?? uid))
+    if (owner === null || owner === ownerUid) out[uid] = entry
+  }
   return out
 }
 

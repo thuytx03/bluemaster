@@ -19,7 +19,8 @@ export const POST_CAMPAIGN_DELAY_DEFAULTS = {
   minDelay: 30,
   maxDelay: 60,
   sleepAfter: 30,
-  minSleep: 600
+  minSleep: 600,
+  maxSleep: 900
 }
 
 export function emptySlot(): PostSlot {
