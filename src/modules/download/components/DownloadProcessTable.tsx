@@ -45,6 +45,7 @@ export interface IProcessRow {
   totalDownloadedItems: number
   totalItems?: number
   skippedItems?: number
+  failedItems?: number
   filterRangeDate?: string | null
   status: TProcessStatus
 }
@@ -125,6 +126,11 @@ function DownloadProcessTable<T extends IProcessRow>({
           {r.totalItems && r.totalItems > 0
             ? `${r.totalDownloadedItems}/${r.totalItems}`
             : r.totalDownloadedItems}
+          {!!r.failedItems && (
+            <span className="bm-ml-1 bm-font-normal bm-text-danger">
+              ({t("download_failed_items", { count: r.failedItems })})
+            </span>
+          )}
         </span>
       )
     })

@@ -75,8 +75,11 @@ const useFbBulkDownload = () => {
       }
       retryCount = 0
       const result = await processPage(page.dataItems)
-      cursor = page.pagination.nextCursor
+      const nextCursor = page.pagination.nextCursor
       if (!page.pagination.hasNextPage || result?.shouldStop) break
+      // A missing or unchanged cursor would refetch the same (or the first) page forever
+      if (!nextCursor || nextCursor === cursor) break
+      cursor = nextCursor
       await waitBetweenPages(options)
     }
   }
@@ -93,11 +96,12 @@ const useFbBulkDownload = () => {
     return { kept, skipped: items.length - kept.length, shouldStop }
   }
 
-  const runGuarded = async (processId: string, sink: IMediaSink, job: () => Promise<void>) => {
+  /** `job` resolves with the number of items that failed; any failure ends the process as FAILED */
+  const runGuarded = async (processId: string, sink: IMediaSink, job: () => Promise<number | void>) => {
     try {
-      await job()
+      const failed = (await job()) ?? 0
       await sink.finish()
-      if (isAlive(processId)) update(processId, { status: "COMPLETED" })
+      if (isAlive(processId)) update(processId, { status: failed > 0 ? "FAILED" : "COMPLETED", failedItems: failed })
     } catch (error) {
       showErrorToast((error as Error).message || fetchError())
       // keep whatever was collected before the failure
@@ -116,7 +120,9 @@ const useFbBulkDownload = () => {
     fetchPage: (cursor: string) => Promise<IPagedResult<IMediaItem> | null>
   ) => {
     let downloaded = 0
+    let processed = 0
     let skipped = 0
+    let failed = 0
     await paginate<IMediaItem>({
       processId,
       options,
@@ -125,14 +131,14 @@ const useFbBulkDownload = () => {
         const { kept, skipped: pageSkipped, shouldStop } = applyDateFilter(items, options)
         skipped += pageSkipped
         update(processId, { skippedItems: skipped })
-        await downloadInBatches({
+        const result = await downloadInBatches({
           items: kept,
           batchSize: options.concurrencyProcessLimit,
           processItem: async (item, order) => {
             if (!isAlive(processId)) return
             const ext = extension === "auto" ? getFileExtensionByMediaType(item.mediaType) : extension
             const name = getFilename({
-              order: downloaded + order,
+              order: processed + order,
               id: item.id,
               title: item.title,
               timestamp: item.createdAt,
@@ -140,13 +146,16 @@ const useFbBulkDownload = () => {
             })
             await sink.save(item.downloadUrl, joinPath(folder, `${name}.${ext}`))
           },
-          onBatchCompleted: (count) => update(processId, { totalDownloadedItems: downloaded + count })
+          onBatchCompleted: (_, succeeded) => update(processId, { totalDownloadedItems: downloaded + succeeded })
         })
-        downloaded += kept.length
-        update(processId, { totalDownloadedItems: downloaded })
+        processed += kept.length
+        downloaded += result.succeeded
+        failed += result.failed
+        update(processId, { totalDownloadedItems: downloaded, failedItems: failed })
         return { shouldStop }
       }
     })
+    return failed
   }
 
   const startDownloadAllPhotos = (info: IBulkTargetInfo, processId: string, options: IBulkDownloadOptions) => {
@@ -204,6 +213,7 @@ const useFbBulkDownload = () => {
     const sink = createMediaSink(options.saveMode, `facebook_profile_${info.id}_highlights`)
     return runGuarded(processId, sink, async () => {
       let highlightsDone = 0
+      let failed = 0
       await paginate<string>({
         processId,
         options,
@@ -218,7 +228,7 @@ const useFbBulkDownload = () => {
             const folder = options.isMergeIntoOneFolder
               ? baseFolder
               : joinPath(baseFolder, `${highlightOrder}_${highlightId}`)
-            await downloadInBatches({
+            const result = await downloadInBatches({
               items: details.storiesMedia,
               batchSize: DOWNLOAD_STORIES_IN_HIGHLIGHT_BATCH_SIZE,
               processItem: async (story, order) => {
@@ -233,12 +243,14 @@ const useFbBulkDownload = () => {
                 await sink.save(story.downloadUrl, joinPath(folder, `${name}.${getFileExtensionByMediaType(story.mediaType)}`))
               }
             })
-            update(processId, { totalDownloadedItems: highlightOrder })
+            failed += result.failed
+            update(processId, { totalDownloadedItems: highlightOrder, failedItems: failed })
           }
           highlightsDone += highlightIds.length
           update(processId, { totalDownloadedItems: highlightsDone })
         }
       })
+      return failed
     })
   }
 
@@ -249,7 +261,7 @@ const useFbBulkDownload = () => {
       if (!bucketId) throw new Error(t("no_active_stories"))
       const details = await facebookService.getStoryDetails(bucketId)
       const folder = joinPath(`facebook_profile_${info.id}`, "stories_24h")
-      await downloadInBatches({
+      const result = await downloadInBatches({
         items: details.storiesMedia,
         batchSize: DOWNLOAD_STORIES_IN_HIGHLIGHT_BATCH_SIZE,
         processItem: async (story, order) => {
@@ -263,8 +275,10 @@ const useFbBulkDownload = () => {
           })
           await sink.save(story.downloadUrl, joinPath(folder, `${name}.${getFileExtensionByMediaType(story.mediaType)}`))
         },
-        onBatchCompleted: (count) => update(processId, { totalDownloadedItems: count })
+        onBatchCompleted: (_, succeeded) => update(processId, { totalDownloadedItems: succeeded })
       })
+      update(processId, { failedItems: result.failed })
+      return result.failed
     })
   }
 

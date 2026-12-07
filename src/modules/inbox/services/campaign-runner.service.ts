@@ -20,6 +20,9 @@ const ALARM_NAME = "bm-inbox-campaign"
 const ALARM_MIN_WAIT_MS = 30_000
 const KEEP_ALIVE_INTERVAL_MS = 20_000
 const MAX_LOGS = 200
+/** Upper bound for the per-customer results; customers are already limited, this only guards storage */
+const MAX_RESULTS = 20_000
+const MAX_RESULT_ERROR_LENGTH = 300
 
 let loopActive = false
 let keepAliveTimer: ReturnType<typeof setInterval> | null = null
@@ -35,16 +38,21 @@ export async function getCampaign(): Promise<IInboxCampaignJob | null> {
 
 const saveCampaign = (job: IInboxCampaignJob) => chrome.storage.local.set({ [JOB_KEY]: job })
 
-async function patchCampaign(patch: Partial<IInboxCampaignJob>): Promise<IInboxCampaignJob | null> {
+/** Merges `patch` into the stored job; with `expectedId`, does nothing when another campaign replaced it. */
+async function patchCampaign(patch: Partial<IInboxCampaignJob>, expectedId?: string): Promise<IInboxCampaignJob | null> {
   const job = await getCampaign()
   if (!job) return null
+  if (expectedId && job.id !== expectedId) return null
   const next = { ...job, ...patch }
   await saveCampaign(next)
   return next
 }
 
-const finishWith = (status: TSendStatus, error?: string) =>
-  patchCampaign({ status, currentCustomer: null, restUntil: 0, finishedAt: Date.now(), ...(error ? { error } : {}) })
+const finishWith = (status: TSendStatus, error?: string, expectedId?: string) =>
+  patchCampaign(
+    { status, currentCustomer: null, restUntil: 0, finishedAt: Date.now(), ...(error ? { error } : {}) },
+    expectedId
+  )
 
 // ==================== KEEP-ALIVE ====================
 
@@ -163,28 +171,33 @@ async function runLoop() {
   if (loopActive) return
   loopActive = true
   startKeepAlive()
+  /** The campaign this loop works on; a stop + new start must not let it write into the new one */
+  let jobId: string | null = null
 
   try {
     for (;;) {
       let job = await getCampaign()
       if (!job || job.status !== "running") return
+      if (jobId && job.id !== jobId) return
+      jobId = job.id
+      const id = jobId
 
       const now = Date.now()
       if (job.scheduledEndAt && now >= job.scheduledEndAt) {
-        await finishWith("expired")
+        await finishWith("expired", undefined, id)
         return
       }
       const total = job.customers.length
       if (job.currentIndex >= total) {
-        await finishWith("finished")
+        await finishWith("finished", undefined, id)
         return
       }
 
       const customer = job.customers[job.currentIndex]
-      await patchCampaign({ currentCustomer: customer })
+      if (!(await patchCampaign({ currentCustomer: customer }, id))) return
 
       if (!(await ensureInboxConfig())) {
-        await finishWith("stopped", "Không lấy được cấu hình Facebook. Hãy đăng nhập lại facebook.com rồi chạy lại.")
+        await finishWith("stopped", "Không lấy được cấu hình Facebook. Hãy đăng nhập lại facebook.com rồi chạy lại.", id)
         return
       }
 
@@ -203,7 +216,7 @@ async function runLoop() {
 
       // Re-read: the user may have paused or stopped while the message was in flight
       job = await getCampaign()
-      if (!job) return
+      if (!job || job.id !== id) return
       const index = job.currentIndex + 1
       const counts = {
         successCount: job.successCount + (result.result === "success" ? 1 : 0),
@@ -211,14 +224,24 @@ async function runLoop() {
         skippedCount: job.skippedCount + (result.result === "skipped" ? 1 : 0)
       }
       const logs = [...job.logs, result.log].slice(-MAX_LOGS)
+      const results = [
+        ...(job.results ?? []),
+        {
+          customerId: result.log.customerId,
+          customerName: result.log.customerName,
+          status: result.log.status,
+          timestamp: result.log.timestamp,
+          ...(result.log.error ? { error: result.log.error.slice(0, MAX_RESULT_ERROR_LENGTH) } : {})
+        }
+      ].slice(-MAX_RESULTS)
 
       if (job.status !== "running") {
-        await patchCampaign({ currentIndex: index, ...counts, logs, currentCustomer: null })
+        await patchCampaign({ currentIndex: index, ...counts, logs, results, currentCustomer: null }, id)
         return
       }
       if (index >= total) {
-        await patchCampaign({ currentIndex: index, ...counts, logs })
-        await finishWith("finished")
+        await patchCampaign({ currentIndex: index, ...counts, logs, results }, id)
+        await finishWith("finished", undefined, id)
         return
       }
 
@@ -226,14 +249,18 @@ async function runLoop() {
       const needRest = restAfterMessages > 0 && index % restAfterMessages === 0
       const waitMs = needRest ? restDuration * 1000 : randomInRange(timeFrom, timeTo) * 1000
       const restUntil = Date.now() + waitMs
-      await patchCampaign({
-        currentIndex: index,
-        ...counts,
-        logs,
-        currentCustomer: null,
-        status: needRest ? "resting" : "running",
-        restUntil
-      })
+      await patchCampaign(
+        {
+          currentIndex: index,
+          ...counts,
+          logs,
+          results,
+          currentCustomer: null,
+          status: needRest ? "resting" : "running",
+          restUntil
+        },
+        id
+      )
 
       if (waitMs >= ALARM_MIN_WAIT_MS) {
         // Let the worker sleep; the alarm brings us back
@@ -243,13 +270,16 @@ async function runLoop() {
       await sleep(waitMs)
 
       job = await getCampaign()
-      if (!job || (job.status !== "running" && job.status !== "resting")) return
-      if (job.status === "resting") await patchCampaign({ status: "running", restUntil: 0 })
+      if (!job || job.id !== id || (job.status !== "running" && job.status !== "resting")) return
+      if (job.status === "resting") await patchCampaign({ status: "running", restUntil: 0 }, id)
     }
   } catch (e: any) {
-    await finishWith("stopped", e?.message ?? String(e))
+    await finishWith("stopped", e?.message ?? String(e), jobId ?? undefined)
   } finally {
     loopActive = false
     stopKeepAlive()
+    // A campaign started while this loop was busy could not start its own loop: hand over to it.
+    const next = await getCampaign().catch(() => null)
+    if (next && next.id !== jobId && next.status === "running") void runLoop()
   }
 }

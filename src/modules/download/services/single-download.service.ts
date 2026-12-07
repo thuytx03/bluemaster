@@ -71,7 +71,7 @@ export const downloadFacebookStory = async ({ processId, url, sink }: ISingleDow
   if (!isAlive(processId)) return
   updateProcess(processId, { totalItems: details.storiesMedia.length })
   let downloaded = 0
-  await downloadInBatches({
+  const result = await downloadInBatches({
     items: details.storiesMedia,
     batchSize: DOWNLOAD_STORIES_IN_HIGHLIGHT_BATCH_SIZE,
     processItem: async (story, order) => {
@@ -89,6 +89,7 @@ export const downloadFacebookStory = async ({ processId, url, sink }: ISingleDow
       updateProcess(processId, { totalDownloadedItems: downloaded })
     }
   })
+  if (result.failed > 0) updateProcess(processId, { failedItems: result.failed })
 }
 
 /** Every photo/video attached to a post, walking the media viewer */
@@ -145,6 +146,8 @@ export const downloadFacebookAlbumMedia = async ({ processId, url, sink }: ISing
   })
   let cursor = ""
   let downloaded = 0
+  let processed = 0
+  let failed = 0
   let retryCount = 0
   while (true) {
     if (!isAlive(processId)) return
@@ -156,13 +159,13 @@ export const downloadFacebookAlbumMedia = async ({ processId, url, sink }: ISing
       continue
     }
     retryCount = 0
-    await downloadInBatches({
+    const result = await downloadInBatches({
       items: page.dataItems,
       batchSize: 8,
       processItem: async (item, order) => {
         if (!isAlive(processId)) return
         const name = getFilename({
-          order: downloaded + order,
+          order: processed + order,
           id: item.id,
           title: item.title,
           timestamp: item.createdAt,
@@ -177,12 +180,16 @@ export const downloadFacebookAlbumMedia = async ({ processId, url, sink }: ISing
           )
         )
       },
-      onBatchCompleted: (count) => updateProcess(processId, { totalDownloadedItems: downloaded + count })
+      onBatchCompleted: (_, succeeded) => updateProcess(processId, { totalDownloadedItems: downloaded + succeeded })
     })
-    downloaded += page.dataItems.length
-    updateProcess(processId, { totalDownloadedItems: downloaded })
-    cursor = page.pagination.nextCursor
-    if (!page.pagination.hasNextPage) break
+    processed += page.dataItems.length
+    downloaded += result.succeeded
+    failed += result.failed
+    updateProcess(processId, { totalDownloadedItems: downloaded, ...(failed > 0 ? { failedItems: failed } : {}) })
+    const nextCursor = page.pagination.nextCursor
+    // A missing or unchanged cursor would refetch the same (or the first) page forever
+    if (!page.pagination.hasNextPage || !nextCursor || nextCursor === cursor) break
+    cursor = nextCursor
   }
 }
 

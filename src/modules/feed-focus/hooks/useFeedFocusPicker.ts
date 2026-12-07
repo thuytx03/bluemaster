@@ -40,10 +40,13 @@ function paintButton(btn: HTMLButtonElement, selected: boolean) {
 /**
  * Picker state for one list on a Facebook list page: starts from the ticked
  * entries already saved, adds a toggle to every card as Facebook renders it,
- * and saves the selection back (unselected entries are unticked, new ones added).
+ * and saves the user's changes back: only entries ticked or unticked here are
+ * touched, onto the latest stored list (edits made elsewhere meanwhile survive).
  */
 export function useFeedFocusPicker(list: FeedFocusListKey) {
   const selected = useRef(new Map<string, Omit<FeedFocusEntry, "allowed">>())
+  /** Keys that were ticked when the picker opened: the baseline the user's changes are diffed against */
+  const initial = useRef(new Set<string>())
   /** `slug:<vanity>` of a card → key of the stored entry with that vanity (stored by numeric id) */
   const alias = useRef(new Map<string, string>())
   const [count, setCount] = useState(0)
@@ -58,7 +61,10 @@ export function useFeedFocusPicker(list: FeedFocusListKey) {
       for (const e of s[list]) {
         if (e.slug)
           alias.current.set(`slug:${e.slug.toLowerCase()}`, entryKey(e))
-        if (e.allowed) selected.current.set(entryKey(e), e)
+        if (e.allowed) {
+          selected.current.set(entryKey(e), e)
+          initial.current.add(entryKey(e))
+        }
       }
       refresh()
       setReady(true)
@@ -94,10 +100,19 @@ export function useFeedFocusPicker(list: FeedFocusListKey) {
       }
     }
     decorate()
-    const observer = new MutationObserver(() => decorate())
+    // Facebook mutates the page constantly: decorate at most once per ~150 ms
+    let timer = 0
+    const observer = new MutationObserver(() => {
+      if (!timer)
+        timer = window.setTimeout(() => {
+          timer = 0
+          decorate()
+        }, 150)
+    })
     observer.observe(document.body, { childList: true, subtree: true })
     return () => {
       observer.disconnect()
+      if (timer) clearTimeout(timer)
       document.querySelectorAll(`[${BUTTON_ATTR}]`).forEach((b) => b.remove())
     }
   }, [list, ready, refresh])
@@ -112,15 +127,19 @@ export function useFeedFocusPicker(list: FeedFocusListKey) {
 
   const save = useCallback(async () => {
     const chosen = selected.current
+    const ticked = new Set([...chosen.keys()].filter((key) => !initial.current.has(key)))
+    const unticked = new Set([...initial.current].filter((key) => !chosen.has(key)))
     await feedFocusStorage.updateSettings((s) => {
       const known = new Set<string>()
       const updated = s[list].map((e) => {
         const key = entryKey(e)
         known.add(key)
-        return { ...e, allowed: chosen.has(key) }
+        if (ticked.has(key)) return { ...e, allowed: true }
+        if (unticked.has(key)) return { ...e, allowed: false }
+        return e
       })
       const added = [...chosen.entries()]
-        .filter(([key]) => !known.has(key))
+        .filter(([key]) => ticked.has(key) && !known.has(key))
         .map(([, e]) => ({ ...e, allowed: true }))
       return {
         ...s,

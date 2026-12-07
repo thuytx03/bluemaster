@@ -86,7 +86,6 @@ export async function fetchFollowingEntries(
   if (!collectionId) throw new Error("Following list not found")
   const { items, completed } = await fetchFollowings({
     collectionId,
-    statusLabel: "",
     onPage: (list) => onProgress?.(list.length)
   })
   if (!completed)

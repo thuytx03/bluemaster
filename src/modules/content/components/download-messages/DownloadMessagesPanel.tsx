@@ -81,7 +81,7 @@ export function DownloadMessagesPanel() {
     setDownloadProgress({ current: 0, total: safeLimit })
 
     try {
-      const messages = await downloadMessages({
+      const { messages, reason } = await downloadMessages({
         threadId: activeThread.id,
         limit: safeLimit,
         onProgress: (downloaded) => setDownloadProgress({ current: downloaded, total: safeLimit }),
@@ -98,7 +98,11 @@ export function DownloadMessagesPanel() {
       }
 
       saveConversationFile(activeThread, messages, format, { uid: profile?.uid ?? "", name: profile?.name }, t)
-      toast.success(t("download_messages_tool_toast_download_success", { count: messages.length }))
+      if (reason === "error") {
+        toast.warning(t("download_messages_tool_toast_download_incomplete", { count: messages.length }))
+      } else {
+        toast.success(t("download_messages_tool_toast_download_success", { count: messages.length }))
+      }
       setActiveThread(null)
     } catch (e: unknown) {
       console.error("Download failed:", e)

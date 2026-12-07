@@ -60,6 +60,7 @@ export interface RawThread {
 
 export interface RawMessage {
   id?: string
+  message_id?: string
   __typename?: string
   snippet?: string
   timestamp_precise?: string
