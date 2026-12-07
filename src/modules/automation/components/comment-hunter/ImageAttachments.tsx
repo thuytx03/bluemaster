@@ -3,27 +3,10 @@ import { useRef } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
+import { ImageThumbGrid } from "src/modules/automation/components/shared/ImageThumbGrid"
 import type { CkImage } from "src/modules/automation/types/comment-hunter.types"
 import { readImageFiles } from "src/modules/automation/utils/comment-hunter.util"
 import { Button, IconButton } from "src/modules/shared/ui"
-
-const READ_TIMEOUT_MS = 15_000
-
-function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
-  return new Promise((resolve, reject) => {
-    const timer = setTimeout(() => reject(new Error("timeout")), ms)
-    p.then(
-      (v) => {
-        clearTimeout(timer)
-        resolve(v)
-      },
-      (e) => {
-        clearTimeout(timer)
-        reject(e)
-      }
-    )
-  })
-}
 
 /** Image picker of the source Step 2: each post gets one random image from the list. */
 export function ImageAttachments({
@@ -46,14 +29,8 @@ export function ImageAttachments({
     if (picked.length < all.length)
       toast.error(t("comment_hunter_toast_not_image"))
     if (!picked.length) return
-    // One read per file so a bad file neither blocks nor drops the others;
-    // the reader has no error handler, so a timeout stands in for it
-    void Promise.allSettled(
-      picked.map((file) => withTimeout(readImageFiles([file]), READ_TIMEOUT_MS))
-    ).then((settled) => {
-      const loaded = settled.flatMap((r) =>
-        r.status === "fulfilled" ? r.value : []
-      )
+    // unreadable files are skipped by the reader; say so when some were
+    void readImageFiles(picked).then((loaded) => {
       if (loaded.length < picked.length)
         toast.error(t("comment_hunter_toast_image_read_failed"))
       if (loaded.length) setImages((prev) => [...prev, ...loaded])
@@ -108,29 +85,13 @@ export function ImageAttachments({
         <strong>{t("comment_hunter_hint_image_random_label")}</strong>
         {t("comment_hunter_hint_image_suffix")}
       </p>
-      {images.length > 0 && (
-        <div className="bm-mt-1 bm-flex bm-flex-wrap bm-gap-2">
-          {images.map((img, idx) => (
-            <div key={idx} className="bm-relative">
-              <img
-                src={img.dataUrl}
-                alt={img.name}
-                className="bm-h-14 bm-w-14 bm-rounded-lg bm-border bm-border-line bm-object-cover"
-              />
-              <button
-                type="button"
-                aria-label={t("comment_hunter_button_remove_image")}
-                disabled={disabled}
-                onClick={() =>
-                  setImages((prev) => prev.filter((_, j) => j !== idx))
-                }
-                className="bm-absolute -bm-right-1 -bm-top-1 bm-flex bm-h-5 bm-w-5 bm-items-center bm-justify-center bm-rounded-full bm-bg-danger bm-text-white bm-shadow disabled:bm-opacity-50">
-                <X size={11} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
+      <ImageThumbGrid
+        className="bm-mt-1"
+        images={images.map((img) => ({ src: img.dataUrl, name: img.name }))}
+        onRemove={(idx) => setImages((prev) => prev.filter((_, j) => j !== idx))}
+        removeLabel={t("comment_hunter_button_remove_image")}
+        disabled={disabled}
+      />
     </div>
   )
 }

@@ -4,6 +4,7 @@ import { toast } from "sonner"
 import { RUN_FUNC } from "src/constants"
 import { ESocialProvider } from "src/constants/enum"
 import { wrapGraphQlParams } from "src/modules/auto-run/utils/fb.util"
+import { waitForPageSwap } from "src/modules/facebook/utils/page-swap.util"
 import useAuthStore from "src/stores/auth.store"
 import { delay } from "src/utils/common.util"
 import {
@@ -94,6 +95,21 @@ export async function fbFetch(
   url: string,
   init: FbFetchInit = {}
 ): Promise<FbFetchResult> {
+  const res = await rawFbFetch(url, init)
+  // services calling fbFetch directly (posting, comments…) report blocks too
+  if (JSON_ENDPOINT.test(url)) {
+    const blocking = classifyFbResponse(res)
+    // expired-token codes are retried by fetchGraphQl after a refresh: it decides, not this layer
+    const refreshable = blocking?.code !== undefined && SESSION_ERROR_CODES.has(blocking.code)
+    if (blocking && blocking.kind !== "no_response" && !refreshable) noteFbBlockingError(blocking)
+  }
+  return res
+}
+
+async function rawFbFetch(
+  url: string,
+  init: FbFetchInit
+): Promise<FbFetchResult> {
   const { iUser, ...rest } = init
   if (iUser || !isSameOrigin(url)) {
     return new Promise((resolve) => {
@@ -119,6 +135,8 @@ export async function fbFetch(
     })
   }
   try {
+    // the i_user cookie is global: never send a profile request while a Page swap is live
+    await waitForPageSwap()
     const res = await fetch(url, { credentials: "include", ...rest })
     const headers: Record<string, string> = {}
     res.headers.forEach((v, k) => (headers[k] = v))
@@ -343,19 +361,28 @@ export function classifyFbResponse(
   return { kind, code: found.code, message: found.message || kind }
 }
 
-let lastBlockingError: FbBlockingError | null = null
+let lastBlockingError: (FbBlockingError & { at: number }) | null = null
 
-/** Returns (and clears) the last blocking error seen by `fetchGraphQl`. */
-export function takeFbBlockingError(): FbBlockingError | null {
+/**
+ * Returns (and clears) the last blocking error seen by `fetchGraphQl` /
+ * `fbFetch`; with `maxAgeMs`, an older one is dropped (it belongs to an
+ * earlier run, not to the request that just failed).
+ */
+export function takeFbBlockingError(maxAgeMs = Infinity): FbBlockingError | null {
   const e = lastBlockingError
   lastBlockingError = null
-  return e
+  if (!e || Date.now() - e.at > maxAgeMs) return null
+  const { at: _at, ...error } = e
+  return error
 }
 
 /** Records a blocking error so bulk runs stop (`takeFbBlockingError`). */
 export function noteFbBlockingError(e: FbBlockingError | null): void {
-  if (e) lastBlockingError = e
+  if (e) lastBlockingError = { ...e, at: Date.now() }
 }
+
+/** JSON endpoints whose HTML / error answers mean a block (HTML pages fetched on purpose are not) */
+const JSON_ENDPOINT = /\/api\/graphql|\/ajax\//
 
 let requestCounter = 1
 let error429Count = 0

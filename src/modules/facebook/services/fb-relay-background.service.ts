@@ -1,4 +1,9 @@
 import { RUN_FUNC } from "src/constants"
+import {
+  clearPageSwap,
+  markPageSwap,
+  readPageSwap
+} from "src/modules/facebook/utils/page-swap.util"
 
 /**
  * Service-worker relays for Facebook requests the sidebar cannot make itself:
@@ -105,22 +110,37 @@ const restoreIUserCookie = (old: string | null): Promise<void> =>
  */
 let pageQueue: Promise<unknown> = Promise.resolve()
 
-/** Runs `fn` with the `i_user` cookie set to `pageId` (when given), restoring it afterwards. */
+/**
+ * Runs `fn` with the `i_user` cookie set to `pageId` (when given), restoring it
+ * afterwards. The swap is recorded first (see page-swap.util), so profile
+ * requests wait for it and a killed worker restores the cookie on restart.
+ * Profile requests relayed here also wait for any queued Page request.
+ */
 function asPage<T>(
   pageId: string | undefined,
   fn: () => Promise<T>
 ): Promise<T> {
-  if (!pageId) return fn()
+  if (!pageId) return pageQueue.then(fn)
   const run = pageQueue.then(async () => {
     const old = await setIUserCookie(pageId)
+    await markPageSwap({ old, pageId, at: Date.now() }).catch(() => undefined)
     try {
       return await fn()
     } finally {
       await restoreIUserCookie(old)
+      await clearPageSwap().catch(() => undefined)
     }
   })
   pageQueue = run.catch(() => undefined)
   return run
+}
+
+/** Called when the service worker starts: undoes a Page swap left behind by a killed worker. */
+export async function recoverPageSwap(): Promise<void> {
+  const swap = await readPageSwap()
+  if (!swap) return
+  await restoreIUserCookie(swap.old)
+  await clearPageSwap()
 }
 
 const base64ToBytes = (data: string) =>

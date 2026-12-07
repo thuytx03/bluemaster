@@ -1,4 +1,5 @@
 import { fetchGraphQl, parseSafe } from "src/modules/facebook/services/fb-graphql.service"
+import { nextPageCursor, pagePause } from "src/modules/account/services/paging.util"
 
 import type {
   LikedPage,
@@ -42,6 +43,7 @@ export async function fetchLikedPages({
 }): Promise<LikedPagesFetchResult> {
   let currentCursor: string | null = cursor
   let accList: LikedPage[] = initialList
+  const seenCursors = new Set<string>()
 
   while (true) {
     const res = await fetchGraphQl({
@@ -87,9 +89,12 @@ export async function fetchLikedPages({
 
     accList = accList.concat(newPages)
 
-    if (pageInfo?.has_next_page && pageInfo?.end_cursor) {
-      onProgress?.(accList, { hasNextPage: true, endCursor: pageInfo.end_cursor })
-      currentCursor = pageInfo.end_cursor
+    // stops on a repeated cursor or an empty page, like the other list walkers
+    const nextCursor = nextPageCursor(pageInfo, seenCursors, newPages.length)
+    if (nextCursor) {
+      onProgress?.(accList, { hasNextPage: true, endCursor: nextCursor })
+      currentCursor = nextCursor
+      await pagePause()
     } else {
       onProgress?.(accList, { hasNextPage: false, endCursor: null })
       return { pages: accList, complete: true }

@@ -1,3 +1,4 @@
+import { isRunBlocked } from "src/modules/automation/utils/run-block.util"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -24,8 +25,7 @@ import {
 } from "src/modules/automation/utils/auto-bot-comment.util"
 import {
   errorMessage,
-  isAttachmentError,
-  isBlockedMessage
+  isAttachmentError
 } from "src/modules/automation/utils/fb-errors.util"
 import { useFacebook } from "src/modules/facebook/hooks/useFacebookSession"
 import { randomInt } from "src/utils/common.util"
@@ -258,7 +258,7 @@ export function useAutoBotComment() {
             ...groupInfo,
             isChild: true
           })
-          if (isBlockedMessage(msg)) {
+          if (isRunBlocked(msg)) {
             stopForBlock(msg)
             break
           }
@@ -467,7 +467,7 @@ export function useAutoBotComment() {
             fail: failCount
           })
 
-        if (!ok && isBlockedMessage(commentErr)) {
+        if (!ok && isRunBlocked(commentErr)) {
           stopForBlock(commentErr)
           break
         }

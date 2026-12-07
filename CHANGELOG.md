@@ -26,6 +26,12 @@ All notable changes to this project are documented here. The format follows [Kee
 - CI runs with read-only permissions; release actions are pinned to commit SHAs.
 
 ### Fixed
+- Delay settings are kept across page loads (Facebook deletes unknown keys from its own localStorage a few seconds after each load, so they were silently reset); Max Power Share and Post Campaign rest ranges were inverted and are now 120–300 s and 600–900 s.
+- Cached lists (friends, groups, following, liked pages, requests, posts, message threads) survive a page reload instead of being refetched on every visit; expired entries are cleaned up when the browser starts.
+- Acting as a Page: profile requests wait while the `i_user` cookie is swapped, and a service worker stopped mid-request restores the cookie when it starts again instead of leaving the browser acting as the Page.
+- Bulk tools also stop on a checkpoint / block returned to posting and commenting requests; Post Campaign logs a failed reaction or comment after posting instead of reporting it as done.
+- Liked pages: the list walk pauses between pages and stops on a repeated cursor; Page identities synced by older builds show up again in Max Power Share.
+- Image pickers skip unreadable files with a message instead of hanging.
 - Posting to a group that needs admin approval no longer posts twice; a comment is never resent after an unclear response.
 - Auto Bot Comment remembers commented posts per bot (7 days) instead of commenting the same posts again every round.
 - Post Campaign: Stop really stops (per-run token, "Stopping…" until the loop exits); a failed media upload no longer posts text-only as a success; Pause holds before react / comment.

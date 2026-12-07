@@ -1,3 +1,4 @@
+import { isRunBlocked } from "src/modules/automation/utils/run-block.util"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -17,8 +18,7 @@ import type {
   RadarTypeFilter
 } from "src/modules/automation/types/post-radar.types"
 import {
-  DEFAULT_MAX_CONSECUTIVE_FAILS,
-  isBlockedMessage
+  DEFAULT_MAX_CONSECUTIVE_FAILS
 } from "src/modules/automation/utils/fb-errors.util"
 import { waitWithCountdown } from "src/utils/run-control.util"
 
@@ -325,7 +325,7 @@ export const usePostRadar = () => {
           // Facebook limits / blocks the account, or too many failures in a row: stop the job
           if (failNote !== undefined) {
             consecutiveFails++
-            if (isBlockedMessage(failNote)) {
+            if (isRunBlocked(failNote)) {
               haltMsg = t("post_radar_log_stopped_blocked")
               break outer
             }

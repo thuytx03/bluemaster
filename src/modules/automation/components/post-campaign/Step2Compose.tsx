@@ -11,6 +11,7 @@ import {
 } from "lucide-react"
 import { useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
+import { ImageThumbGrid } from "src/modules/automation/components/shared/ImageThumbGrid"
 import { toast } from "sonner"
 
 import { CheckinSearch } from "src/modules/automation/components/post-campaign/CheckinSearch"
@@ -310,25 +311,10 @@ export function Step2Compose({ allGroups, bgCategories }: Props) {
         )}
 
         {isImageMode && slot.images.length > 0 && (
-          <div className="bm-mt-2 bm-flex bm-flex-wrap bm-items-center bm-gap-1.5">
-            {slot.images.map((img, i) => (
-              <div key={i} className="bm-relative">
-                <img
-                  src={img.dataUrl}
-                  alt={img.name}
-                  className="bm-h-14 bm-w-14 bm-rounded-lg bm-border bm-border-line bm-object-cover"
-                />
-                <button
-                  type="button"
-                  aria-label={t("campaign_manager_remove")}
-                  onClick={() =>
-                    patch({ images: slot.images.filter((_, j) => j !== i) })
-                  }
-                  className="bm-absolute -bm-right-1 -bm-top-1 bm-flex bm-h-4 bm-w-4 bm-items-center bm-justify-center bm-rounded-full bm-bg-danger bm-text-white">
-                  <X size={10} />
-                </button>
-              </div>
-            ))}
+          <ImageThumbGrid
+            images={slot.images.map((img) => ({ src: img.dataUrl, name: img.name }))}
+            onRemove={(i) => patch({ images: slot.images.filter((_, j) => j !== i) })}
+            removeLabel={t("campaign_manager_remove")}>
             <button
               type="button"
               aria-label={t("campaign_manager_choose_images")}
@@ -341,7 +327,7 @@ export function Step2Compose({ allGroups, bgCategories }: Props) {
                 count: slot.images.length
               })}
             </span>
-          </div>
+          </ImageThumbGrid>
         )}
         {isImageMode && slot.images.length === 0 && (
           <Button

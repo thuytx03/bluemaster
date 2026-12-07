@@ -1,10 +1,11 @@
-import { ERemoteMessageType } from "src/constants/enum"
+import { ERemoteMessageType, EStorageKey } from "src/constants/enum"
 import { rules } from "src/constants/rules.constants"
 import facebookService from "src/modules/facebook/services/facebook.service"
 import {
   bgFetch,
   handleFbRelayMessage,
   isAllowedRelayUrl,
+  recoverPageSwap,
   isFacebookCookieFilter
 } from "src/modules/facebook/services/fb-relay-background.service"
 import {
@@ -102,7 +103,23 @@ chrome.action.onClicked.addListener(() => {
   chrome.runtime.openOptionsPage()
 })
 
+/** Older builds saved the Facebook cookie string with the account; it is no longer stored */
+async function dropStoredAccountCookies(): Promise<void> {
+  const res = await chrome.storage.local.get(EStorageKey.ACCOUNTS)
+  const accounts = res?.[EStorageKey.ACCOUNTS] as Record<string, Record<string, unknown> | null> | undefined
+  if (!accounts) return
+  let changed = false
+  for (const account of Object.values(accounts)) {
+    if (account && "cookies" in account) {
+      delete account.cookies
+      changed = true
+    }
+  }
+  if (changed) await chrome.storage.local.set({ [EStorageKey.ACCOUNTS]: accounts })
+}
+
 chrome.runtime.onInstalled.addListener(async () => {
+  dropStoredAccountCookies().catch(() => undefined)
   // Replace every previously registered rule (older builds used other ids / conditions)
   const existing = await chrome.declarativeNetRequest.getDynamicRules()
   await chrome.declarativeNetRequest.updateDynamicRules({
@@ -157,6 +174,18 @@ chrome.runtime.onStartup.addListener(() => {
 })
 // The worker may also be restarted without a browser start
 resumeCampaignAfterRestart().catch((e) => console.error("campaign resume:", e))
+
+// A worker killed while acting as a Page must not leave the browser as the Page
+recoverPageSwap().catch((e) => console.error("i_user recovery:", e))
+// content scripts read the Page-swap flag from session storage (access level is not kept across restarts)
+try {
+  const session = chrome.storage.session as unknown as {
+    setAccessLevel?: (o: { accessLevel: string }) => Promise<void>
+  }
+  session.setAccessLevel?.({ accessLevel: "TRUSTED_AND_UNTRUSTED_CONTEXTS" }).catch(() => undefined)
+} catch {
+  /* older Chrome: no session storage access for content scripts */
+}
 
 const isExtensionPage = (sender: chrome.runtime.MessageSender) =>
   !sender.tab && !!sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)

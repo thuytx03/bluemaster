@@ -1,3 +1,4 @@
+import { toast } from "sonner"
 import { Upload } from "lucide-react"
 import { ChangeEvent, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
@@ -6,6 +7,7 @@ import type {
   CommentTemplate,
   CommentTemplateInput
 } from "src/modules/automation/types/auto-bot-comment.types"
+import { ImageThumbGrid } from "src/modules/automation/components/shared/ImageThumbGrid"
 import { readImageFiles } from "src/modules/automation/utils/auto-bot-comment.util"
 import { Button, Field, Input, Modal, Textarea } from "src/modules/shared/ui"
 
@@ -55,9 +57,11 @@ export default function ContentFormModal({
   function handleFiles(e: ChangeEvent<HTMLInputElement>) {
     const files = Array.from(e.target.files ?? [])
     e.target.value = ""
-    readImageFiles(files, MAX_IMAGES)
-      .then((urls) => setImageUrls((p) => [...p, ...urls].slice(0, MAX_IMAGES)))
-      .catch(() => {})
+    const wanted = Math.min(files.filter((f) => f.type.startsWith("image/")).length, MAX_IMAGES)
+    void readImageFiles(files, MAX_IMAGES).then((urls) => {
+      if (urls.length < wanted) toast.error(t("comment_hunter_toast_image_read_failed"))
+      if (urls.length) setImageUrls((p) => [...p, ...urls].slice(0, MAX_IMAGES))
+    })
   }
 
   return (
@@ -130,27 +134,11 @@ export default function ContentFormModal({
             onClick={() => fileRef.current?.click()}>
             {t("auto_comment_choose_images")}
           </Button>
-          {imageUrls.length > 0 && (
-            <div className="bm-mt-2 bm-flex bm-flex-wrap bm-gap-1.5">
-              {imageUrls.map((url, i) => (
-                <div key={i} className="bm-relative">
-                  <img
-                    src={url}
-                    className="bm-h-14 bm-w-14 bm-rounded-lg bm-border bm-border-line bm-object-cover"
-                    alt=""
-                  />
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setImageUrls((p) => p.filter((_, j) => j !== i))
-                    }
-                    className="bm-absolute -bm-right-1 -bm-top-1 bm-flex bm-h-4 bm-w-4 bm-items-center bm-justify-center bm-rounded-full bm-bg-danger bm-text-[11px] bm-text-white">
-                    ×
-                  </button>
-                </div>
-              ))}
-            </div>
-          )}
+          <ImageThumbGrid
+            images={imageUrls.map((src) => ({ src }))}
+            onRemove={(i) => setImageUrls((p) => p.filter((_, j) => j !== i))}
+            removeLabel={t("comment_hunter_button_remove_image")}
+          />
         </Field>
       </div>
     </Modal>

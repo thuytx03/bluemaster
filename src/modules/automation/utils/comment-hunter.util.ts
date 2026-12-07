@@ -1,3 +1,4 @@
+import { blobToBase64 } from "src/utils/file.util"
 import type { TFunction } from "i18next"
 
 import type {
@@ -82,24 +83,15 @@ export const postLink = (p: CkPost) =>
 export const truncate = (s: string, n: number) =>
   s.length > n ? s.slice(0, n) + "…" : s
 
-export function readImageFiles(
+export async function readImageFiles(
   files: FileList | File[]
 ): Promise<{ dataUrl: string; name: string; type: string }[]> {
-  return Promise.all(
-    Array.from(files).map(
-      (file) =>
-        new Promise<{ dataUrl: string; name: string; type: string }>(
-          (resolve) => {
-            const reader = new FileReader()
-            reader.onload = () =>
-              resolve({
-                dataUrl: reader.result as string,
-                name: file.name,
-                type: file.type || "image/jpeg"
-              })
-            reader.readAsDataURL(file)
-          }
-        )
-    )
+  // only images; a file that cannot be read is skipped instead of blocking the others
+  const images = Array.from(files).filter((f) => f.type.startsWith("image/"))
+  const settled = await Promise.allSettled(images.map((file) => blobToBase64(file)))
+  return settled.flatMap((r, i) =>
+    r.status === "fulfilled"
+      ? [{ dataUrl: r.value, name: images[i].name, type: images[i].type || "image/jpeg" }]
+      : []
   )
 }

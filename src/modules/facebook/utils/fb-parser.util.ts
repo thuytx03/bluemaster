@@ -208,8 +208,9 @@ export function findGroupIdInSections(obj: unknown, depth = 0): string | null {
   return null
 }
 
-export class FacebookParser {
-  static parseGender(
+/** Field parsers for Facebook profile nodes (a plain object: callers use `FacebookParser.parseX`) */
+export const FacebookParser = {
+  parseGender(
     gender: string | null | undefined
   ): "Male" | "Female" | "Other" {
     return gender
@@ -219,57 +220,57 @@ export class FacebookParser {
           ? "Female"
           : "Other"
       : "Other"
-  }
+  },
 
-  static parseMutualFriends(text: string | null | undefined): number {
+  parseMutualFriends(text: string | null | undefined): number {
     if (!text) return 0
     // Matches both English ("X mutual friend") and Vietnamese ("X bạn chung")
     const match = text.match(/^(\d+)/)
     return match ? parseInt(match[1], 10) : 0
-  }
+  },
 
-  static parseStatus(
+  parseStatus(
     statusValue: unknown,
     userType: string | null | undefined
   ): "Deactivated" | "Active" {
     return statusValue === null || userType === "RestrictedUser"
       ? "Deactivated"
       : "Active"
-  }
+  },
 
-  static parseProfilePic(
+  parseProfilePic(
     profilePic: { uri?: string } | null | undefined
   ): string {
     return profilePic?.uri || ""
-  }
+  },
 
-  static parseFacebookUrl(
+  parseFacebookUrl(
     usernameOrId: string | number | null | undefined,
     fallbackUrl: string | null | undefined
   ): string {
     return fallbackUrl || `https://facebook.com/${usernameOrId}`
-  }
+  },
 
-  static parseFollowerCount(text: string | null | undefined): string {
+  parseFollowerCount(text: string | null | undefined): string {
     if (!text) return "0"
     const match = text.match(/([\d.]+[KMB]?)/i)
     return match ? match[1] : "0"
-  }
+  },
 
-  static parseTimestamp(timestamp: number | null | undefined): string {
+  parseTimestamp(timestamp: number | null | undefined): string {
     if (!timestamp) return "Never"
     return (
       timestamp > 1e10 ? new Date(timestamp) : new Date(timestamp * 1e3)
     ).toLocaleDateString()
-  }
+  },
 
-  static parseVerificationStatus(
+  parseVerificationStatus(
     isVerified: boolean | null | undefined | unknown
   ): "Verified" | "Not Verified" {
     return isVerified ? "Verified" : "Not Verified"
-  }
+  },
 
-  static parseNumber(
+  parseNumber(
     value: string | number | null | undefined,
     fallback = 0
   ): number {

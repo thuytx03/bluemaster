@@ -1,3 +1,5 @@
+import { isRunBlocked } from "src/modules/automation/utils/run-block.util"
+import { errorMessage } from "src/modules/automation/utils/fb-errors.util"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -18,7 +20,6 @@ import {
   randInt,
   shuffle
 } from "src/modules/automation/utils/post-campaign.util"
-import { isBlockedMessage } from "src/modules/automation/utils/fb-errors.util"
 import { useFacebook } from "src/modules/facebook/hooks/useFacebookSession"
 import {
   commentOnPost as fbCommentOnPost,
@@ -400,12 +401,17 @@ export function usePostCampaign() {
               )) &&
               (await waitIfPaused())
             ) {
-              await fbReactPost(ids.pId, ids.gId).catch(() => undefined)
+              const reactErr = await fbReactPost(ids.pId, ids.gId).then(
+                () => null,
+                (e: unknown) => errorMessage(e, "error")
+              )
               addLog({
                 name: group.groupName,
-                kind: "success",
+                kind: reactErr ? "fail" : "success",
                 icon: "❤️",
-                msg: t("campaign_manager_runner_log_react_done"),
+                msg: reactErr
+                  ? t("campaign_manager_runner_log_react_failed", { error: reactErr })
+                  : t("campaign_manager_runner_log_react_done"),
                 ts: nowTs()
               })
             }
@@ -427,17 +433,22 @@ export function usePostCampaign() {
                 commentPhotoId = ids2[0] ?? null
               }
               if (await waitIfPaused()) {
-                await fbCommentOnPost(
+                const commentErr = await fbCommentOnPost(
                   ids.pId,
                   ids.gId,
                   spinBare(config.commentAfterPost),
                   commentPhotoId
-                ).catch(() => undefined)
+                ).then(
+                  () => null,
+                  (e: unknown) => errorMessage(e, "error")
+                )
                 addLog({
                   name: group.groupName,
-                  kind: "success",
+                  kind: commentErr ? "fail" : "success",
                   icon: "💬",
-                  msg: t("campaign_manager_runner_log_comment_done"),
+                  msg: commentErr
+                    ? t("campaign_manager_runner_log_comment_failed", { error: commentErr })
+                    : t("campaign_manager_runner_log_comment_done"),
                   ts: nowTs()
                 })
               }
@@ -461,7 +472,7 @@ export function usePostCampaign() {
         report(i + 1)
 
         // Facebook limits / blocks the account: posting on would only make it worse
-        if (!result.ok && !mediaFailed && isBlockedMessage(result.error)) {
+        if (!result.ok && !mediaFailed && isRunBlocked(result.error)) {
           addLog({
             name: systemName,
             kind: "system",
