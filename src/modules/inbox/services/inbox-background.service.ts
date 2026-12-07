@@ -214,6 +214,8 @@ export async function fetchPageListInbox(
         if (!allPages.some((p) => p.id === pageId)) {
           allPages.push({
             id: pageId,
+            /** Profile id of the Page (new Pages experience): what invite / follow APIs expect */
+            profileId: item.node.id,
             name: item.node.name,
             avatar: item.node.profile_picture?.uri || "",
             type: "page"

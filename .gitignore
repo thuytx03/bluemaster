@@ -50,3 +50,6 @@ social_bulk_downloader/
 
 # local agent settings
 .claude/
+
+# Playwright MCP snapshots / captures (may hold personal data)
+.playwright-mcp/

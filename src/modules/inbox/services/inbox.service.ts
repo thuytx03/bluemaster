@@ -70,6 +70,7 @@ export async function getPageList(
 
     const pages: IFanpage[] = pageRes.data.map((p) => ({
       id: p.id,
+      profileId: p.profileId,
       name: p.name,
       avatar: p.avatar ?? "",
       type: "page" as const

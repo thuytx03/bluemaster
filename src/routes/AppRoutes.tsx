@@ -7,6 +7,7 @@ import FbGroupsPage from "src/modules/account/pages/GroupsPage"
 import AutoBotCommentPage from "src/modules/automation/pages/AutoBotCommentPage"
 import CommentHunterPage from "src/modules/automation/pages/CommentHunterPage"
 import MaxPowerSharePage from "src/modules/automation/pages/MaxPowerSharePage"
+import PageInviterPage from "src/modules/automation/pages/PageInviterPage"
 import PostCampaignPage from "src/modules/automation/pages/PostCampaignPage"
 import PostRadarPage from "src/modules/automation/pages/PostRadarPage"
 import DownloadMessagesPage from "src/modules/content/pages/DownloadMessagesPage"
@@ -110,6 +111,10 @@ const AppRoutes = () => {
         <Route
           element={<MaxPowerSharePage />}
           path={APP_ROUTES.FACEBOOK.MAX_POWER_SHARE}
+        />
+        <Route
+          element={<PageInviterPage />}
+          path={APP_ROUTES.FACEBOOK.PAGE_INVITER}
         />
         <Route
           element={<AutoBotCommentPage />}

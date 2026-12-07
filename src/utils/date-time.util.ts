@@ -36,3 +36,6 @@ export const isItemDateBeforeStartOfRangeDate = (
   const [from] = range
   return toUnixDay(timestamp).isBefore(dayjs(from).startOf("day"))
 }
+
+/** `HH:mm:ss DD/MM`, used by the bulk tools' logs and history */
+export const formatLogTime = (ts: number) => dayjs(ts).format("HH:mm:ss DD/MM")

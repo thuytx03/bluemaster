@@ -18,7 +18,8 @@ import {
   Users,
   UsersRound,
   Wrench,
-  Focus
+  Focus,
+  UserPlus
 } from "lucide-react"
 import { ReactNode, useMemo } from "react"
 import { useTranslation } from "react-i18next"
@@ -46,6 +47,7 @@ export type TToolKey =
   | "fb-max-power-share"
   | "fb-auto-bot-comment"
   | "fb-feed-focus"
+  | "fb-page-inviter"
 
 export type TToolCategory =
   | "facebook"
@@ -294,6 +296,16 @@ export const useTools = (): Tool[] => {
         description: t("nav_fb_auto_bot_comment_desc"),
         icon: <Bot />,
         color: "bm-text-violet-500",
+        isNew: true
+      },
+      {
+        key: "fb-page-inviter",
+        category: "automation",
+        path: APP_ROUTES.FACEBOOK.PAGE_INVITER,
+        label: t("fb_page_inviter"),
+        description: t("nav_fb_page_inviter_desc"),
+        icon: <UserPlus />,
+        color: "bm-text-sky-500",
         isNew: true
       },
       {

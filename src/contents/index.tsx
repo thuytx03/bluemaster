@@ -2,7 +2,7 @@ import cssText from "data-text:~style.css"
 import sonnerStyles from "data-text:sonner/dist/styles.css"
 import type { PlasmoCSConfig, PlasmoGetShadowHostId } from "plasmo"
 import React, { useCallback, useEffect, useRef, useState } from "react"
-import { MemoryRouter, useNavigate } from "react-router-dom"
+import { MemoryRouter, useLocation, useNavigate } from "react-router-dom"
 import { Toaster } from "sonner"
 
 import "src/i18n"
@@ -18,15 +18,70 @@ import useExtensionState from "src/stores/extension-state.store"
 import { chromeUtils } from "src/utils/chrome.util"
 import { NAV_RAIL_WIDTH, NavMenu } from "src/contents/components/sidebar/NavMenu"
 
+/**
+ * Set as soon as something asks for a specific screen (a running UID scan, a
+ * content script opening the panel on a route): the remembered screen must
+ * not replace it. A plain flag, because the router applies the navigation a
+ * render later than the panel opens.
+ */
+let screenRequested = false
+
 const AutoNavToScraper = () => {
   const navigate = useNavigate()
   useEffect(() => {
     chromeUtils.getStorage<any>(EStorageKey.FB_SCRAPER_DATA).then((data) => {
       if (data?.active) {
+        screenRequested = true
         navigate(APP_ROUTES.FACEBOOK.EXPORT_UID)
       }
     })
   }, [navigate])
+  return null
+}
+
+/** Screens never restored (sign-in flow) */
+const NOT_RESTORED = [APP_ROUTES.AUTH.LOGIN, APP_ROUTES.AUTH.REGISTER, APP_ROUTES.AUTH.FORGOT_PASSWORD]
+
+/**
+ * Remembers the panel's screen across page loads. The MemoryRouter starts on
+ * "/"; the saved screen is reopened the first time the panel opens, not at
+ * page load: the panel is always mounted (only hidden), so restoring early
+ * would run that tool's loading effects on every facebook.com load. A screen
+ * opened by another script first (e.g. a running UID scan) wins.
+ */
+const RouteMemory = ({ isOpen }: { isOpen: boolean }) => {
+  const navigate = useNavigate()
+  const location = useLocation()
+  const current = `${location.pathname}${location.search}`
+  const currentRef = useRef(current)
+  useEffect(() => {
+    currentRef.current = current
+  }, [current])
+  /** false until the saved screen has been handled: nothing is saved before that */
+  const restored = useRef(false)
+
+  useEffect(() => {
+    if (!isOpen || restored.current) return
+    chromeUtils.getStorage<string>(EStorageKey.LAST_ROUTE).then((saved) => {
+      if (restored.current) return
+      const canRestore =
+        !!saved &&
+        saved !== "/" &&
+        saved.startsWith("/") &&
+        !NOT_RESTORED.some((r) => saved.startsWith(r)) &&
+        !screenRequested &&
+        currentRef.current === "/"
+      restored.current = true
+      if (canRestore) navigate(saved, { replace: true })
+    })
+  }, [isOpen, navigate])
+
+  useEffect(() => {
+    if (!restored.current) return
+    if (NOT_RESTORED.some((r) => current.startsWith(r))) return
+    chromeUtils.setStorage(EStorageKey.LAST_ROUTE, current)
+  }, [current])
+
   return null
 }
 
@@ -36,7 +91,10 @@ const OpenSidebarListener = ({ onOpen }: { onOpen: () => void }) => {
   useEffect(() => {
     const handler = (e: Event) => {
       const path = (e as CustomEvent<{ path?: string }>).detail?.path
-      if (typeof path === "string" && path.startsWith("/")) navigate(path)
+      if (typeof path === "string" && path.startsWith("/")) {
+        screenRequested = true
+        navigate(path)
+      }
       onOpen()
     }
     window.addEventListener(OPEN_SIDEBAR_EVENT, handler)
@@ -309,6 +367,7 @@ const RootContent = () => {
         <ErrorBoundary name="Root">
             <MemoryRouter>
               <AutoNavToScraper />
+              <RouteMemory isOpen={isOpen} />
               <OpenSidebarListener onOpen={openPanel} />
               <div
                 className={`bluemaster-root ${isResizing ? "bm-select-none" : ""}`}

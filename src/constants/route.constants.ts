@@ -23,7 +23,8 @@ export const APP_ROUTES = {
     POST_CAMPAIGN: "/facebook/post-campaign",
     MAX_POWER_SHARE: "/facebook/max-power-share",
     AUTO_BOT_COMMENT: "/facebook/auto-bot-comment",
-    FEED_FOCUS: "/facebook/feed-focus"
+    FEED_FOCUS: "/facebook/feed-focus",
+    PAGE_INVITER: "/facebook/page-inviter"
   },
   DOWNLOAD_ALL: {
     FACEBOOK: "/download-all/facebook"

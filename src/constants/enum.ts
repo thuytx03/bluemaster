@@ -24,12 +24,24 @@ export enum EStorageKey {
   FEED_FOCUS = "FEED_FOCUS",
   /** Feed Focus: posts hidden today ({ date, hidden }) */
   FEED_FOCUS_STATS = "FEED_FOCUS_STATS",
+  /** Page Inviter: GraphQL invite requests learnt from Facebook's invite dialog */
+  PAGE_INVITER_TEMPLATES = "PAGE_INVITER_TEMPLATES",
+  /** Page Inviter: last used pages / engine / audience / safety settings */
+  PAGE_INVITER_CONFIG = "PAGE_INVITER_CONFIG",
+  /** Page Inviter: who was invited to which Page, and past runs */
+  PAGE_INVITER_HISTORY = "PAGE_INVITER_HISTORY",
+  /** Page Inviter: invites sent today per account */
+  PAGE_INVITER_DAILY = "PAGE_INVITER_DAILY",
+  /** Page Inviter: saved invitee lists (named ones + the last invited people) */
+  PAGE_INVITER_SAVED_LISTS = "PAGE_INVITER_SAVED_LISTS",
 
   // Auto-run features
   PINNED_TOOLS = "PINNED_TOOLS",
   LAYOUT_MODE = "LAYOUT_MODE",
   UI_SCALE = "UI_SCALE",
   PANEL_POSITION = "PANEL_POSITION",
+  /** Last screen of the panel (route path + query), reopened on the next load */
+  LAST_ROUTE = "LAST_ROUTE",
   DIALOG_SIZE = "DIALOG_SIZE",
   AUTO_RUN_FEATURES_DISABLED = "AUTO_RUN_FEATURES_DISABLED"
 }
