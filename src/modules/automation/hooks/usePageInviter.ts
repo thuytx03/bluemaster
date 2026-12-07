@@ -339,7 +339,7 @@ export function usePageInviter() {
               queue.unshift(...batch)
             }
           } else {
-            const res = await inviteBatchDom({
+            let res = await inviteBatchDom({
               batchSize: room,
               allow: (name) => nameAllowed(name, audience, history.invited),
               isAborted: aborted,
@@ -348,6 +348,21 @@ export function usePageInviter() {
             if (res.kind === "exhausted") {
               reason = "exhausted"
               break
+            }
+            if (res.kind === "error" && res.msg === "tab_hidden") {
+              // wait for the user to bring the tab back, then retry (not a failure)
+              if (live()) setStatusMsg(t("page_inviter_status_wait_visible"))
+              while (document.hidden && !token.aborted) await delay(1000)
+              continue
+            }
+            if (res.kind === "error" && res.msg === "send_not_confirmed" && res.names?.length && page.id) {
+              // the dialog did not react: ask Facebook whom it still lists as invitable
+              const fresh = await fetchInvitableFriends(page.id)
+              if (fresh) {
+                const stillInvitable = new Set(fresh.friends.map((f) => f.name))
+                const gone = res.names.filter((n) => !stillInvitable.has(n))
+                if (gone.length) res = { kind: "sent", names: gone }
+              }
             }
             ok = res.kind === "sent"
             blocked = res.kind === "blocked"

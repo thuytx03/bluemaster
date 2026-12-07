@@ -132,7 +132,8 @@ export type DomStepResult =
   | { kind: "sent"; names: string[] }
   | { kind: "exhausted" }
   | { kind: "blocked"; msg: string }
-  | { kind: "error"; msg: string }
+  /** `names`: friends ticked before Send when the send could not be confirmed */
+  | { kind: "error"; msg: string; names?: string[] }
 
 /** Opens the invite dialog (… → Invite friends) unless it is already open. */
 export async function openInviteDialog(isAborted: () => boolean): Promise<HTMLElement | null> {
@@ -162,6 +163,9 @@ export async function inviteBatchDom(opts: {
   isAborted: () => boolean
   onStatus?: (msg: string) => void
 }): Promise<DomStepResult> {
+  // Facebook freezes its UI in a hidden tab: the dialog would neither load more
+  // friends nor confirm a send, so nothing is clicked until the tab is visible
+  if (document.hidden) return { kind: "error", msg: "tab_hidden" }
   const dialog = await openInviteDialog(opts.isAborted)
   if (opts.isAborted()) return { kind: "error", msg: "aborted" }
   if (!dialog) return { kind: "error", msg: "invite_dialog_not_found" }
@@ -171,6 +175,8 @@ export async function inviteBatchDom(opts: {
   const picked: string[] = []
   const skipped = new Set<Element>()
   let emptyScrolls = 0
+  /** the list stopped growing while the tab was hidden: Facebook only loads more friends in a visible tab */
+  let stalledHidden = false
 
   while (picked.length < opts.batchSize && !opts.isAborted()) {
     const boxes = Array.from(
@@ -184,7 +190,10 @@ export async function inviteBatchDom(opts: {
       if (scroller) scroller.scrollTop = scroller.scrollHeight
       await delay(1500)
       const grew = dialog.querySelectorAll('[role="checkbox"]').length > before
-      if (!grew && ++emptyScrolls >= 3) break
+      if (!grew && ++emptyScrolls >= 3) {
+        stalledHidden = document.hidden
+        break
+      }
       if (grew) emptyScrolls = 0
       continue
     }
@@ -214,7 +223,8 @@ export async function inviteBatchDom(opts: {
   if (opts.isAborted()) return { kind: "error", msg: "aborted" }
   if (!picked.length) {
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }))
-    return { kind: "exhausted" }
+    // "nobody left" would be wrong: the rest of the list never loaded
+    return stalledHidden ? { kind: "error", msg: "tab_hidden" } : { kind: "exhausted" }
   }
 
   const send = await waitFor(() => {
@@ -234,7 +244,7 @@ export async function inviteBatchDom(opts: {
   }, 12000, 400)
 
   if (outcome && typeof outcome === "object") return { kind: "blocked", msg: outcome.blocked }
-  if (!outcome) return { kind: "error", msg: "send_not_confirmed" }
+  if (!outcome) return { kind: "error", msg: "send_not_confirmed", names: picked }
   // the dialog may close because Facebook refused the send: look for its alert
   await delay(800)
   const refused = alertAfterSend()
