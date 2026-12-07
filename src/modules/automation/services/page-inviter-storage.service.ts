@@ -1,15 +1,13 @@
-import dayjs from "dayjs"
-
 import { EStorageKey } from "src/constants/enum"
 import type {
   CapturedInviteTemplate,
-  DailyInviteCount,
   InviteRunSummary,
   PageInviteHistory,
   PageInviterConfig,
   SavedInviteList
 } from "src/modules/automation/types/page-inviter.types"
 import { chromeUtils } from "src/utils/chrome.util"
+import { createDailyCounter } from "src/utils/daily-counter.util"
 
 /** Runs kept per Page in the history view */
 const MAX_RUNS_PER_PAGE = 50
@@ -40,23 +38,9 @@ export const DEFAULT_PAGE_INVITER_CONFIG: PageInviterConfig = {
   }
 }
 
-export const todayKey = () => dayjs().format("YYYY-MM-DD")
 
-let localChain: Promise<unknown> = Promise.resolve()
-
-/**
- * Runs a read-modify-write of Page Inviter storage alone. `navigator.locks`
- * is shared by every facebook.com tab, so two tabs (or the history view and a
- * running batch) cannot overwrite each other's update; a promise chain covers
- * browsers without it.
- */
-function exclusive<T>(fn: () => Promise<T>): Promise<T> {
-  if (typeof navigator !== "undefined" && navigator.locks?.request)
-    return navigator.locks.request("bluemaster-page-inviter-storage", fn) as Promise<T>
-  const next = localChain.then(fn, fn)
-  localChain = next.catch(() => undefined)
-  return next
-}
+/** Page Inviter read-modify-writes run one at a time across every facebook.com tab */
+const exclusive = <T>(fn: () => Promise<T>) => chromeUtils.withStorageLock("page-inviter-storage", fn)
 
 // ---------------------------------------------------------------- templates
 
@@ -164,30 +148,13 @@ export async function clearPageHistory(key: string): Promise<void> {
 
 // ---------------------------------------------------------------- daily cap
 
-async function readDaily(): Promise<DailyInviteCount> {
-  const saved = await chromeUtils.getStorage<DailyInviteCount>(
-    EStorageKey.PAGE_INVITER_DAILY
-  )
-  const date = todayKey()
-  return saved?.date === date ? saved : { date, byAccount: {} }
-}
+const inviteCounter = createDailyCounter(EStorageKey.PAGE_INVITER_DAILY)
 
-export async function getTodayCount(accountUid: string): Promise<number> {
-  return (await readDaily()).byAccount[accountUid] ?? 0
-}
+/** Invites sent today by this account */
+export const getTodayCount = (accountUid: string) => inviteCounter.get(accountUid)
 
 /** Adds to today's count of the account and returns the new total. */
-export async function addTodayCount(
-  accountUid: string,
-  n: number
-): Promise<number> {
-  return exclusive(async () => {
-    const daily = await readDaily()
-    daily.byAccount[accountUid] = (daily.byAccount[accountUid] ?? 0) + n
-    await chromeUtils.setStorage(EStorageKey.PAGE_INVITER_DAILY, daily)
-    return daily.byAccount[accountUid]
-  })
-}
+export const addTodayCount = (accountUid: string, n: number) => inviteCounter.add(accountUid, n)
 
 // ---------------------------------------------------------------- saved lists
 

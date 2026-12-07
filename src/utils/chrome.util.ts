@@ -427,6 +427,22 @@ const downloadForbiddenMedia = async (
   return downloadForbiddenMediaWithChromeApi(mediaUrl, filename, config)
 }
 
+const lockChains = new Map<string, Promise<unknown>>()
+
+/**
+ * Runs a read-modify-write of chrome.storage alone. `navigator.locks` is shared
+ * by every tab of the same site (all facebook.com tabs), so two tabs, or a view
+ * and a running job, cannot overwrite each other's update; a per-name promise
+ * chain covers browsers without it.
+ */
+const withStorageLock = <T>(name: string, fn: () => Promise<T>): Promise<T> => {
+  if (typeof navigator !== "undefined" && navigator.locks?.request)
+    return navigator.locks.request(`bluemaster-${name}`, fn) as Promise<T>
+  const next = (lockChains.get(name) ?? Promise.resolve()).then(fn, fn)
+  lockChains.set(name, next.catch(() => undefined))
+  return next
+}
+
 /** Calls `onChange` with the new value whenever one chrome.storage.local key changes; returns the unsubscribe. */
 const onStorageChange = <T>(key: string, onChange: (value: T | null) => void): (() => void) => {
   const listener = (changes: Record<string, chrome.storage.StorageChange>, area: string) => {
@@ -447,6 +463,7 @@ export const chromeUtils = {
   setStorage,
   removeStorage,
   onStorageChange,
+  withStorageLock,
   setSessionStorage,
   getSessionStorage,
   removeSessionStorage,

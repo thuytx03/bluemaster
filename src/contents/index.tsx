@@ -18,11 +18,20 @@ import useExtensionState from "src/stores/extension-state.store"
 import { chromeUtils } from "src/utils/chrome.util"
 import { NAV_RAIL_WIDTH, NavMenu } from "src/contents/components/sidebar/NavMenu"
 
+/**
+ * Set as soon as something asks for a specific screen (a running UID scan, a
+ * content script opening the panel on a route): the remembered screen must
+ * not replace it. A plain flag, because the router applies the navigation a
+ * render later than the panel opens.
+ */
+let screenRequested = false
+
 const AutoNavToScraper = () => {
   const navigate = useNavigate()
   useEffect(() => {
     chromeUtils.getStorage<any>(EStorageKey.FB_SCRAPER_DATA).then((data) => {
       if (data?.active) {
+        screenRequested = true
         navigate(APP_ROUTES.FACEBOOK.EXPORT_UID)
       }
     })
@@ -60,6 +69,7 @@ const RouteMemory = ({ isOpen }: { isOpen: boolean }) => {
         saved !== "/" &&
         saved.startsWith("/") &&
         !NOT_RESTORED.some((r) => saved.startsWith(r)) &&
+        !screenRequested &&
         currentRef.current === "/"
       restored.current = true
       if (canRestore) navigate(saved, { replace: true })
@@ -81,7 +91,10 @@ const OpenSidebarListener = ({ onOpen }: { onOpen: () => void }) => {
   useEffect(() => {
     const handler = (e: Event) => {
       const path = (e as CustomEvent<{ path?: string }>).detail?.path
-      if (typeof path === "string" && path.startsWith("/")) navigate(path)
+      if (typeof path === "string" && path.startsWith("/")) {
+        screenRequested = true
+        navigate(path)
+      }
       onOpen()
     }
     window.addEventListener(OPEN_SIDEBAR_EVENT, handler)

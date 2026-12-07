@@ -1,5 +1,3 @@
-import dayjs from "dayjs"
-
 import { normalizeForSearch } from "src/configs/tools.config"
 import type {
   InviteCandidate,
@@ -135,5 +133,5 @@ function matchesGender(value: string, want: "male" | "female") {
   return v === "female" || v === "nữ" || v === "nu"
 }
 
-/** `HH:mm:ss DD/MM` for logs and history */
-export const formatTime = (ts: number) => dayjs(ts).format("HH:mm:ss DD/MM")
+/** `HH:mm:ss DD/MM` for logs and history (shared helper) */
+export { formatLogTime as formatTime } from "src/utils/date-time.util"

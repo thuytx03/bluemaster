@@ -143,7 +143,7 @@ export function PageInviterRunView({
         )}
       </div>
 
-      <div className="bm-sticky bm-bottom-0 bm-flex bm-flex-wrap bm-gap-2 bm-border-t bm-border-line bm-bg-surface bm-py-2.5">
+      <div className="bm-sticky bm-bottom-2 bm-z-10 bm-flex bm-flex-wrap bm-items-center bm-gap-2 bm-rounded-xl bm-border bm-border-line bm-bg-surface bm-px-3 bm-py-2.5 bm-shadow-sm">
         {runState === "running" && (
           <Button size="sm" variant="outline" icon={<Pause size={14} />} onClick={onPause}>
             {t("page_inviter_button_pause")}

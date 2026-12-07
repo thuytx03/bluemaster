@@ -42,7 +42,8 @@ import {
 } from "src/modules/automation/utils/page-inviter.util"
 import { pickTemplate } from "src/modules/automation/utils/page-invite-template.util"
 import { chromeUtils } from "src/utils/chrome.util"
-import { delay, randomInt } from "src/utils/common.util"
+import { randomInt } from "src/utils/common.util"
+import { waitForVisibleTab, waitWhilePaused, waitWithCountdown } from "src/utils/run-control.util"
 import { useFacebook } from "src/modules/facebook/hooks/useFacebookSession"
 
 const EMPTY_PROGRESS: PageInviterProgress = {
@@ -148,36 +149,15 @@ export function usePageInviter() {
       /** false once Back / a new run replaced this run: it must not write into their UI */
       const live = () => runRef.current === token
 
-      const waitIfPaused = async () => {
-        while (pausedRef.current && !token.aborted) await delay(200)
-        return !token.aborted
-      }
-      /**
-       * Waits `ms` with a visible countdown. Measured against a deadline, not by
-       * adding 1 s ticks: Chrome slows timers in background tabs, and counted
-       * ticks would stretch a 45 s pause into minutes. Paused time is added back.
-       */
-      const sleep = async (ms: number, label: string) => {
-        let deadline = Date.now() + ms
-        while (!token.aborted) {
-          if (pausedRef.current) {
-            const pausedAt = Date.now()
-            setCountdown(null)
-            while (pausedRef.current && !token.aborted) await delay(200)
-            deadline += Date.now() - pausedAt
-            continue
-          }
-          const left = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
-          if (live()) {
-            setCountdown(left)
-            setStatusMsg(t("page_inviter_status_countdown", { label, seconds: left }))
-          }
-          if (left === 0) break
-          await delay(Math.min(1000, deadline - Date.now()))
-        }
-        setCountdown(null)
-        return !token.aborted
-      }
+      const signals = { isAborted: aborted, isPaused: () => pausedRef.current }
+      const waitIfPaused = () => waitWhilePaused(signals)
+      /** Waits with a visible countdown (deadline based, pause aware; see waitWithCountdown) */
+      const sleep = (ms: number, label: string) =>
+        waitWithCountdown(ms, signals, (left) => {
+          if (!live()) return
+          setCountdown(left)
+          if (left !== null) setStatusMsg(t("page_inviter_status_countdown", { label, seconds: left }))
+        })
 
       const { safety } = cfg
       const audience = { ...cfg.audience }
@@ -352,7 +332,7 @@ export function usePageInviter() {
             if (res.kind === "error" && res.msg === "tab_hidden") {
               // wait for the user to bring the tab back, then retry (not a failure)
               if (live()) setStatusMsg(t("page_inviter_status_wait_visible"))
-              while (document.hidden && !token.aborted) await delay(1000)
+              await waitForVisibleTab(signals)
               continue
             }
             if (res.kind === "error" && res.msg === "send_not_confirmed" && res.names?.length && page.id) {

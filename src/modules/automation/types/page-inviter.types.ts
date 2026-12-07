@@ -136,11 +136,6 @@ export interface PageInviteHistory {
   runs: InviteRunSummary[]
 }
 
-export interface DailyInviteCount {
-  /** YYYY-MM-DD, local time */
-  date: string
-  byAccount: Record<string, number>
-}
 
 /** Result of one send */
 export interface SendResult {
