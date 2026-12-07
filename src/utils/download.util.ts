@@ -4,18 +4,36 @@ import useDownloadProcesses from "src/stores/download-process.store"
 export const delay = (ms: number) =>
   new Promise<void>((resolve) => setTimeout(resolve, ms))
 
+/**
+ * An error that makes going on pointless (e.g. the ZIP size cap was hit):
+ * `downloadInBatches` aborts the run on it and `retryWrapper` does not retry it.
+ */
+export class FatalDownloadError extends Error {
+  constructor(message: string) {
+    super(message)
+    this.name = "FatalDownloadError"
+  }
+}
+
 interface IDownloadInBatchesParams<T> {
   items: T[]
   /** `order` is 1-based across the whole list */
   processItem: (item: T, order: number) => Promise<unknown>
   batchSize?: number
-  onBatchCompleted?: (processedCount: number) => void | Promise<void>
+  /** `processedCount` counts every settled item, `succeededCount` only the ones that resolved */
+  onBatchCompleted?: (processedCount: number, succeededCount: number) => void | Promise<void>
   delayBetweenBatchesMs?: number
+}
+
+export interface IDownloadInBatchesResult {
+  succeeded: number
+  failed: number
 }
 
 /**
  * Process `items` in chunks of `batchSize`; every chunk runs concurrently and
- * a failing item never aborts its siblings (allSettled).
+ * a failing item never aborts its siblings (allSettled). Failures are counted;
+ * a `FatalDownloadError` stops the run once its chunk has settled (rethrown).
  */
 export const downloadInBatches = async <T>({
   items,
@@ -23,17 +41,31 @@ export const downloadInBatches = async <T>({
   batchSize = 1,
   onBatchCompleted,
   delayBetweenBatchesMs = 0
-}: IDownloadInBatchesParams<T>) => {
+}: IDownloadInBatchesParams<T>): Promise<IDownloadInBatchesResult> => {
   const size = Math.max(1, batchSize)
+  let succeeded = 0
+  let failed = 0
   for (let i = 0; i < items.length; i += size) {
     const to = Math.min(i + size, items.length)
     const slice = items.slice(i, to)
-    await Promise.allSettled(slice.map((item, idx) => processItem(item, i + idx + 1)))
-    if (onBatchCompleted) await onBatchCompleted(to)
+    const settled = await Promise.allSettled(slice.map((item, idx) => processItem(item, i + idx + 1)))
+    let fatal: unknown = null
+    for (const r of settled) {
+      if (r.status === "fulfilled") {
+        succeeded += 1
+      } else {
+        failed += 1
+        console.error("Download item failed:", r.reason)
+        if (r.reason instanceof FatalDownloadError && !fatal) fatal = r.reason
+      }
+    }
+    if (onBatchCompleted) await onBatchCompleted(to, succeeded)
+    if (fatal) throw fatal
     if (delayBetweenBatchesMs > 0 && to < items.length) {
       await delay(delayBetweenBatchesMs)
     }
   }
+  return { succeeded, failed }
 }
 
 interface IPromisePoolParams<T> {
@@ -81,7 +113,7 @@ export const retryWrapper = async <T>(
       return result
     } catch (error) {
       lastError = error
-      if (attempt === maxRetries) throw error
+      if (attempt === maxRetries || error instanceof FatalDownloadError) throw error
       if (delayMs > 0) await delay(delayMs)
     }
   }

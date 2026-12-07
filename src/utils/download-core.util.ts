@@ -10,7 +10,7 @@ export interface IDownloadFileConfig {
   waitUntilCompleted?: boolean
   /** How many times to restart a failed download from scratch (default 1) */
   retryCount?: number
-  /** How many times to call chrome.downloads.resume on a resumable interruption */
+  /** How many times to call chrome.downloads.resume on a resumable interruption (default 5, with backoff) */
   maxResumeAttempts?: number
   delayBetweenRetriesMs?: number
 }
@@ -113,7 +113,7 @@ export const downloadFileWithChromeApi = async (
   const {
     waitUntilCompleted = true,
     retryCount = 1,
-    maxResumeAttempts = Number.POSITIVE_INFINITY,
+    maxResumeAttempts = 5,
     delayBetweenRetriesMs = 1000,
     ...rest
   } = request
@@ -148,6 +148,10 @@ export const downloadFileWithChromeApi = async (
         if (e.isCancelledByUser) throw e
         if (e.canResume && resumeAttempts < maxResumeAttempts) {
           resumeAttempts += 1
+          // Back off (1s, 2s, 4s… capped at 30s) so an offline network is not hammered
+          await sleep(
+            Math.min(delayBetweenRetriesMs * 2 ** (resumeAttempts - 1), 30_000)
+          )
           await resumeDownload(downloadId)
           continue
         }

@@ -86,7 +86,7 @@ export function onElementsAdded(selector: string, callback: (nodes: NodeList) =>
                 const el = node as Element
                 const matched = el.matches(selector) ? [el] : Array.from(el.querySelectorAll(selector))
                 if (matched.length) {
-                    callback(el.matches(selector) ? el.parentElement!.querySelectorAll(selector) : el.querySelectorAll(selector))
+                    callback(el.matches(selector) ? (el.parentElement ?? document).querySelectorAll(selector) : el.querySelectorAll(selector))
                     if (once) { observer.disconnect(); return }
                 }
             }

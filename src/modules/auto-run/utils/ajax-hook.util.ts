@@ -27,6 +27,9 @@ let fetchReady = false
 
 function initFetch() {
     const orig = window.fetch
+    /** A blocked request answers 200 "{}": `new Response(null, { status: 0 })` throws a RangeError */
+    const blockedResponse = () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })
+
     window.fetch = async function (urlOrRequest: RequestInfo | URL, initOptions?: RequestInit) {
         let url = urlOrRequest instanceof URL ? urlOrRequest.href : typeof urlOrRequest === 'string' ? urlOrRequest : (urlOrRequest as Request).url
         let opts = initOptions
@@ -42,7 +45,7 @@ function initFetch() {
         let req: FetchRequest = { url, options: opts }
         for (const { fn } of onBeforeFetchFn) {
             const res: FetchRequest | null | undefined = await fn(req.url, req.options)
-            if (res === null) return new Response(null, { status: 0 })
+            if (res === null) return blockedResponse()
             if (res) req = res
         }
 
@@ -53,7 +56,7 @@ function initFetch() {
         let response = await orig(urlOrRequest, opts)
         for (const { fn } of onAfterFetchFn) {
             const res: Response | null | undefined = await fn(req.url, req.options, response)
-            if (res === null) return new Response(null, { status: 0 })
+            if (res === null) return blockedResponse()
             if (res) response = res
         }
         return response
