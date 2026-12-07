@@ -2026,5 +2026,6 @@
     "message_cleaner_other_list_main": "Trang đang mở mục Đã lưu trữ: {{count}} đoạn chat đã chọn nằm ở danh sách chính nên chưa được xử lý lần này. Bấm mũi tên quay lại trên trang để xử lý chúng.",
     "message_cleaner_already_archived": "{{count}} đoạn chat đã chọn đã được lưu trữ từ trước nên sẽ bị bỏ qua.",
     "message_cleaner_log_backup_too_large": "Đoạn chat quá dài để lưu thành một file, bỏ qua (không xoá)",
-    "message_cleaner_page_skipped": "Tab đang bị ẩn lúc tải nên chưa đọc được các đoạn chat mã hoá 🔒 trên trang. Để tab này hiện trên màn hình rồi bấm Tải lại."
+    "message_cleaner_page_skipped": "Tab đang bị ẩn lúc tải nên chưa đọc được các đoạn chat mã hoá 🔒 trên trang. Để tab này hiện trên màn hình rồi bấm Tải lại.",
+    "message_cleaner_log_backup_incomplete": "Không tải được đủ tin nhắn để sao lưu (Facebook ngừng trả lời giữa chừng), bỏ qua (không xoá)"
 }

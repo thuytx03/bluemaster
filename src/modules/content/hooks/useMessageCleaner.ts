@@ -10,7 +10,7 @@ import {
 } from "src/modules/content/services/message-cleaner-storage.service"
 import {
   fetchAllMessageThreads,
-  fetchThreadMessages
+  fetchThreadMessagesChecked
 } from "src/modules/content/services/download-messages.service"
 import type {
   CleanerConfig,
@@ -221,14 +221,22 @@ export function useMessageCleaner() {
             continue
           }
           if (live()) setStatusMsg(t("message_cleaner_status_backup", { name }))
-          const messages = await fetchThreadMessages(uid, {
+          const fetched = await fetchThreadMessagesChecked(uid, {
             threadId: thread.id,
             limit: BACKUP_MESSAGE_LIMIT,
             shouldStop: () => token.aborted
           }).catch(() => null)
           if (token.aborted) break
-          if (!messages?.length) {
-            pushLog({ threadId: thread.id, threadName: name, ok: false, backedUp, msg: t("message_cleaner_log_backup_failed") })
+          const messages = fetched?.messages ?? []
+          // only a backup holding every message allows the chat to be removed
+          if (!fetched?.complete || !messages.length) {
+            const msg =
+              fetched?.reason === "limit"
+                ? t("message_cleaner_log_backup_too_large")
+                : messages.length
+                  ? t("message_cleaner_log_backup_incomplete")
+                  : t("message_cleaner_log_backup_failed")
+            pushLog({ threadId: thread.id, threadName: name, ok: false, backedUp, msg })
             failed++
             consecutiveFails++
             if (live()) setProgress((p) => ({ ...p, done: i + 1, failed }))
