@@ -140,6 +140,18 @@ export function radarPostsFromCsv(allRows: string[][]): RadarPost[] | null {
   const col = (key: string) => headerRow.indexOf(key)
   const isOurFormat = col("post_id") !== -1
 
+  // an imported file is untrusted: links stay on facebook.com (share mode posts them), images on https
+  const permalinkFor = (postId: string, raw = "") => {
+    try {
+      const u = new URL(raw)
+      if (u.protocol === "https:" && /(^|\.)facebook\.com$/.test(u.hostname)) return u.href
+    } catch {
+      /* not a URL: rebuilt from the id */
+    }
+    return `https://www.facebook.com/${encodeURIComponent(postId)}`
+  }
+  const httpsOnly = (raw: string) => (/^https:\/\//i.test(raw) ? raw : "")
+
   const imported: RadarPost[] = []
   for (const r of allRows.slice(1)) {
     const get = (key: string) => r[col(key)]?.trim() ?? ""
@@ -155,8 +167,8 @@ export function radarPostsFromCsv(allRows: string[][]): RadarPost[] | null {
         likeCount: Number(get("like_count")) || 0,
         commentCount: Number(get("comment_count")) || 0,
         shareCount: Number(get("share_count")) || 0,
-        imageUrl: get("image_url"),
-        permalink: get("permalink") || `https://www.facebook.com/${postId}`,
+        imageUrl: httpsOnly(get("image_url")),
+        permalink: permalinkFor(postId, get("permalink")),
         message: get("message")
       })
     } else {
@@ -172,7 +184,7 @@ export function radarPostsFromCsv(allRows: string[][]): RadarPost[] | null {
         commentCount: 0,
         shareCount: 0,
         imageUrl: "",
-        permalink: `https://www.facebook.com/${postId}`,
+        permalink: permalinkFor(postId),
         message: ""
       })
     }

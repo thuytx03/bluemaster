@@ -4,6 +4,8 @@ export interface FriendRequest {
   url: string
   profilePic: string
   socialContext: string
+  /** Mutual friends; null when unknown. Missing on requests cached by older versions. */
+  mutualFriends?: number | null
   time: number // seconds timestamp
 }
 

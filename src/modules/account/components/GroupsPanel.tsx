@@ -11,6 +11,7 @@ import type { BulkState } from 'src/modules/facebook/types/bulk.types';
 import { useFacebook } from 'src/modules/facebook/hooks/useFacebookSession';
 import { Badge, Button, Callout, Checkbox, cn, ConfirmDialog, IconButton, Input, Segmented, Select, Spinner } from 'src/modules/shared/ui';
 
+import { useBulkSelection } from 'src/modules/account/hooks/useBulkSelection';
 import { useGroups } from 'src/modules/account/hooks/useGroups';
 import { usePendingGroups } from 'src/modules/account/hooks/usePendingGroups';
 import { JoinedGroup, PendingGroup } from 'src/modules/account/types/groups.types';
@@ -82,13 +83,20 @@ export function GroupsPanel() {
     // UI state
     const [searchQuery, setSearchQuery] = useState('');
     const [activityFilter, setActivityFilter] = useState<ActivityFilterType>('all');
-    const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
     const [currentPage, setCurrentPage] = useState(1);
     const [pageSize, setPageSize] = useState(10);
 
     // Bulk state
     const bulkStopRef = useRef(false);
     const [bulkRunning, setBulkRunning] = useState<GroupsBulkState | null>(null);
+
+    // Stop a running bulk action when the panel goes away.
+    useEffect(
+        () => () => {
+            bulkStopRef.current = true;
+        },
+        [],
+    );
 
     const [isConfirmOpen, setIsConfirmOpen] = useState(false);
     const [confirmTarget, setConfirmTarget] = useState<{ id: string; name: string } | null>(null);
@@ -106,24 +114,24 @@ export function GroupsPanel() {
         // eslint-disable-next-line react-hooks/exhaustive-deps
     }, [profile?.uid, activeTab]);
 
-    // Update local lists when API loads data
+    // Mirror the API lists (an empty result included, so groups left elsewhere
+    // do not linger), but keep the old rows until a reload delivers its first page.
     useEffect(() => {
-        if (apiGroups && apiGroups.length > 0) {
+        if (apiGroups.length > 0 || joinedState !== 'loading') {
             setLocalJoinedGroups(apiGroups);
         }
-    }, [apiGroups]);
+    }, [apiGroups, joinedState]);
 
     useEffect(() => {
-        if (apiPendingGroups) {
+        if (apiPendingGroups.length > 0 || pendingState !== 'loading') {
             setLocalPendingGroups(apiPendingGroups);
         }
-    }, [apiPendingGroups]);
+    }, [apiPendingGroups, pendingState]);
 
-    // Reset pagination and selections on tab change
+    // Reset pagination and search on tab change (selection is pruned by useBulkSelection)
     useEffect(() => {
         setCurrentPage(1);
         setSearchQuery('');
-        setSelectedIds(new Set());
     }, [activeTab]);
 
     // Handle reload
@@ -135,7 +143,7 @@ export function GroupsPanel() {
             loadPending({ cursor: null, accumulate: false, forceRefresh: true });
             setCanceledGroupIds(new Set());
         }
-        setSelectedIds(new Set());
+        selection.clear();
     };
 
     // Filtered lists
@@ -195,30 +203,11 @@ export function GroupsPanel() {
 
     const processedIds = activeTab === 'joined' ? leftGroupIds : canceledGroupIds;
 
-    // Selection handlers
-    const toggleSelectAll = () => {
-        const selectable = paginatedItems.filter((g) => !processedIds.has(g.id));
-
-        const allSelected = selectable.length > 0 && selectable.every((g) => selectedIds.has(g.id));
-
-        const newSelection = new Set(selectedIds);
-        if (allSelected) {
-            selectable.forEach((g) => newSelection.delete(g.id));
-        } else {
-            selectable.forEach((g) => newSelection.add(g.id));
-        }
-        setSelectedIds(newSelection);
-    };
-
-    const toggleSelectOne = (id: string) => {
-        const newSelection = new Set(selectedIds);
-        if (newSelection.has(id)) {
-            newSelection.delete(id);
-        } else {
-            newSelection.add(id);
-        }
-        setSelectedIds(newSelection);
-    };
+    const selection = useBulkSelection<JoinedGroup | PendingGroup>({
+        rows: currentFilteredList,
+        visibleRows: paginatedItems,
+        isSelectable: (g) => !processedIds.has(g.id),
+    });
 
     const handleActionClick = (id: string, name: string) => {
         setConfirmTarget({ id, name });
@@ -261,10 +250,10 @@ export function GroupsPanel() {
     };
 
     // Bulk actions target list
-    const bulkTargets = useMemo(() => {
-        const processed = activeTab === 'joined' ? leftGroupIds : canceledGroupIds;
-        return Array.from(selectedIds).filter((id) => !processed.has(id));
-    }, [selectedIds, leftGroupIds, canceledGroupIds, activeTab]);
+    const bulkTargets = useMemo(
+        () => selection.selectedIds.filter((id) => !processedIds.has(id)),
+        [selection.selectedIds, processedIds],
+    );
 
     const handleBulkActionClick = () => {
         if (bulkTargets.length === 0) return;
@@ -321,7 +310,7 @@ export function GroupsPanel() {
     // CSV Export
     const handleExport = () => {
         const sourceList: (JoinedGroup | PendingGroup)[] = activeTab === 'joined' ? localJoinedGroups : localPendingGroups;
-        const listToExport = selectedIds.size > 0 ? sourceList.filter((g) => selectedIds.has(g.id)) : sourceList;
+        const listToExport = selection.count > 0 ? selection.selectedRows : sourceList;
 
         if (listToExport.length === 0) {
             toast.error(t('groups_panel_toast_export_no_data'));
@@ -353,7 +342,7 @@ export function GroupsPanel() {
                     jg.uid,
                     jg.name,
                     formatLastVisited(jg.lastVisitedTime, t),
-                    leftGroupIds.has(jg.id) ? t('groups_panel_status_left') : jg.status,
+                    leftGroupIds.has(jg.id) ? t('groups_panel_status_left') : t('groups_panel_status_member'),
                 ];
             } else {
                 const pg = g as PendingGroup;
@@ -362,7 +351,7 @@ export function GroupsPanel() {
                     pg.uid,
                     pg.name,
                     pg.lastPostTime ? formatLastVisited(pg.lastPostTime, t) : t('groups_panel_no_activity'),
-                    canceledGroupIds.has(pg.id) ? t('groups_panel_status_canceled') : pg.status,
+                    canceledGroupIds.has(pg.id) ? t('groups_panel_status_canceled') : t('groups_panel_status_pending'),
                 ];
             }
         });
@@ -372,9 +361,6 @@ export function GroupsPanel() {
     };
 
     const currentState = activeTab === 'joined' ? joinedState : pendingState;
-
-    const selectablePageItems = paginatedItems.filter((g) => !processedIds.has(g.id));
-    const allPageSelected = paginatedItems.length > 0 && selectablePageItems.every((g) => selectedIds.has(g.id));
 
     const thClass = 'bm-px-2 bm-py-2 bm-text-left bm-text-[10.5px] bm-font-semibold bm-uppercase bm-tracking-wider bm-text-fg-muted';
     const tdClass = 'bm-px-2 bm-py-2 bm-align-middle';
@@ -468,7 +454,7 @@ export function GroupsPanel() {
 
                     {/* Export CSV */}
                     <Button size="xs" variant="success" onClick={handleExport} disabled={!!bulkRunning} icon={<Download size={13} />}>
-                        {t('groups_panel_button_export')} ({selectedIds.size > 0 ? selectedIds.size : currentFilteredList.length})
+                        {t('groups_panel_button_export')} ({selection.count > 0 ? selection.count : currentFilteredList.length})
                     </Button>
 
                     {/* Bulk Action */}
@@ -528,7 +514,7 @@ export function GroupsPanel() {
                     <thead className="bm-select-none bm-bg-surface-2">
                         <tr className="bm-border-b bm-border-line">
                             <th className={cn(thClass, 'bm-w-8 bm-text-center')}>
-                                <Checkbox size="sm" checked={allPageSelected} onChange={toggleSelectAll} />
+                                <Checkbox size="sm" checked={selection.allVisibleSelected} onChange={selection.toggleAllVisible} />
                             </th>
                             <th className={cn(thClass, 'bm-w-8 bm-text-center')}>#</th>
                             <th className={cn(thClass, 'bm-min-w-[150px]')}>{t('groups_panel_col_group')}</th>
@@ -543,7 +529,7 @@ export function GroupsPanel() {
                         {paginatedItems.length > 0 ? (
                             paginatedItems.map((item, index) => {
                                 const globalIndex = (currentPage - 1) * pageSize + index + 1;
-                                const isSelected = selectedIds.has(item.id);
+                                const isSelected = selection.isSelected(item.id);
                                 const rowClass = cn(
                                     'bm-border-b bm-border-line/60 bm-transition-colors hover:bm-bg-surface-2/60',
                                     isSelected && 'bm-bg-brand-soft/40 hover:bm-bg-brand-soft/60',
@@ -558,7 +544,7 @@ export function GroupsPanel() {
                                     return (
                                         <tr key={group.id} className={rowClass}>
                                             <td className={cn(tdClass, 'bm-text-center')}>
-                                                <Checkbox size="sm" checked={isSelected} onChange={() => toggleSelectOne(group.id)} disabled={isLeft} />
+                                                <Checkbox size="sm" checked={isSelected} onChange={() => selection.toggle(group.id)} disabled={isLeft} />
                                             </td>
                                             <td className={cn(tdClass, 'bm-text-center bm-font-mono bm-text-fg-subtle')}>{globalIndex}</td>
                                             <td className={tdClass}>
@@ -571,7 +557,7 @@ export function GroupsPanel() {
                                             </td>
                                             <td className={tdClass}>
                                                 <Badge size="xs" tone={isLeft ? 'neutral' : 'success'}>
-                                                    {isLeft ? t('groups_panel_status_left') : group.status}
+                                                    {isLeft ? t('groups_panel_status_left') : t('groups_panel_status_member')}
                                                 </Badge>
                                             </td>
                                             <td className={cn(tdClass, 'bm-text-center')}>
@@ -602,7 +588,7 @@ export function GroupsPanel() {
                                                 <Checkbox
                                                     size="sm"
                                                     checked={isSelected}
-                                                    onChange={() => toggleSelectOne(group.id)}
+                                                    onChange={() => selection.toggle(group.id)}
                                                     disabled={isCanceled}
                                                 />
                                             </td>
@@ -622,7 +608,7 @@ export function GroupsPanel() {
                                             </td>
                                             <td className={tdClass}>
                                                 <Badge size="xs" tone={isCanceled ? 'neutral' : 'warning'}>
-                                                    {isCanceled ? t('groups_panel_status_canceled') : group.status}
+                                                    {isCanceled ? t('groups_panel_status_canceled') : t('groups_panel_status_pending')}
                                                 </Badge>
                                             </td>
                                             <td className={cn(tdClass, 'bm-text-center')}>

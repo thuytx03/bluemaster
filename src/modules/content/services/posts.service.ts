@@ -4,6 +4,7 @@ import {
   getFbDtsg,
   parseSafe
 } from "src/modules/facebook/services/fb-graphql.service"
+import { delay, randomInt } from "src/utils/common.util"
 
 import type {
   Post,
@@ -342,22 +343,29 @@ export async function fetchPostsPage(uid: string, cursor: string | null): Promis
   return { posts, nextCursor, hasNextPage }
 }
 
+/** Random pause between timeline pages so a long walk does not hammer Facebook */
+const PAGE_DELAY_RANGE_MS: [number, number] = [300, 800]
+
 /**
  * Walks the feed from `cursor` to the last page, appending to `accList`.
  * `onPage` fires after every page with the accumulated list.
+ * `shouldStop` is checked before every page; a stopped walk is not complete.
  * `complete` is true when the last page was reached (source only cached in that case).
  */
 export async function fetchAllPosts(
   uid: string,
   cursor: string | null,
   accList: Post[] = [],
-  onPage?: (list: Post[], nextCursor: string | null, hasNextPage: boolean) => void
+  onPage?: (list: Post[], nextCursor: string | null, hasNextPage: boolean) => void,
+  shouldStop?: () => boolean
 ): Promise<PostsListResult> {
   let currentCursor = cursor
   let list = accList
 
   while (true) {
+    if (shouldStop?.()) return { list, complete: false }
     const page = await fetchPostsPage(uid, currentCursor)
+    if (shouldStop?.()) return { list, complete: false }
     if (!page) return { list, complete: false }
 
     list = list.concat(page.posts)
@@ -367,6 +375,7 @@ export async function fetchAllPosts(
     // Guard against Facebook returning the same cursor forever (source recursed without a check).
     if (page.nextCursor === currentCursor) return { list, complete: true }
     currentCursor = page.nextCursor
+    await delay(randomInt(...PAGE_DELAY_RANGE_MS))
   }
 }
 

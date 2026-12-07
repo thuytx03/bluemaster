@@ -6,6 +6,8 @@ import {
 } from "src/utils/download-core.util"
 
 const getChromeCookies = async (domain: string): Promise<string> => {
+  // Never fall through to getAll({}): that would return every cookie of every site
+  if (!domain) return ""
   if (!chrome.cookies) {
     return new Promise((resolve) => {
       // Nếu là URL thì gửi url, nếu không thì gửi domain

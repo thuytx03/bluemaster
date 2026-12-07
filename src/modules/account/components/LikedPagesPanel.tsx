@@ -20,8 +20,10 @@ import { TableFacebookPagination } from "src/modules/facebook/components/TablePa
 import { BulkState, runFacebookBulkAction } from "src/modules/facebook/utils/bulk-action.util"
 import { useTranslation } from "react-i18next"
 import { useFacebook } from "src/modules/facebook/hooks/useFacebookSession"
-import { Badge, Button, Checkbox, cn, IconButton, Input } from "src/modules/shared/ui"
+import { Badge, Button, Checkbox, cn, ConfirmDialog, IconButton, Input } from "src/modules/shared/ui"
 
+import { BulkTargetsPreview } from "src/modules/account/components/BulkTargetsPreview"
+import { useBulkSelection } from "src/modules/account/hooks/useBulkSelection"
 import { useLikedPages } from "src/modules/account/hooks/useLikedPages"
 import type { LikedPage } from "src/modules/account/types/liked-pages.types"
 
@@ -37,13 +39,21 @@ export function LikedPagesPanel() {
 
   // UI state
   const [searchQuery, setSearchQuery] = useState("")
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
 
   // Bulk state
   const bulkStopRef = useRef(false)
   const [bulkRunning, setBulkRunning] = useState<LikedPagesBulkState | null>(null)
+  const [confirmBulkUnlike, setConfirmBulkUnlike] = useState(false)
+
+  // Stop a running bulk action when the panel goes away.
+  useEffect(
+    () => () => {
+      bulkStopRef.current = true
+    },
+    []
+  )
 
   useEffect(() => {
     if (profile?.uid) {
@@ -53,11 +63,12 @@ export function LikedPagesPanel() {
   }, [profile?.uid])
 
   // Update local list when API loads data
+  // Keep the old rows while a reload has not delivered its first page yet.
   useEffect(() => {
-    if (apiPages && apiPages.length > 0) {
+    if (apiPages.length > 0 || state !== "loading") {
       setLocalPages(apiPages)
     }
-  }, [apiPages])
+  }, [apiPages, state])
 
   const handleReload = () => {
     load({ cursor: null, accumulate: false, forceRefresh: true })
@@ -87,26 +98,11 @@ export function LikedPagesPanel() {
     setCurrentPage(1)
   }, [searchQuery, pageSize])
 
-  // Selection handlers
-  const toggleSelectAll = () => {
-    if (selectedIds.size === paginatedPages.length) {
-      setSelectedIds(new Set())
-    } else {
-      const newSelection = new Set<string>()
-      paginatedPages.forEach((p) => newSelection.add(p.id))
-      setSelectedIds(newSelection)
-    }
-  }
-
-  const toggleSelectOne = (id: string) => {
-    const newSelection = new Set(selectedIds)
-    if (newSelection.has(id)) {
-      newSelection.delete(id)
-    } else {
-      newSelection.add(id)
-    }
-    setSelectedIds(newSelection)
-  }
+  const selection = useBulkSelection({
+    rows: filteredPages,
+    visibleRows: paginatedPages,
+    isSelectable: (p) => !unlikedIds.has(p.id)
+  })
 
   const handleUnlikeOne = async (id: string, name: string) => {
     setUnlikingIds((prev) => new Set(prev).add(id))
@@ -125,12 +121,14 @@ export function LikedPagesPanel() {
   }
 
   // Bulk actions
-  const bulkUnlikeTargets = useMemo(
-    () => Array.from(selectedIds).filter((id) => !unlikedIds.has(id)),
-    [selectedIds, unlikedIds]
+  const bulkUnlikeRows = useMemo(
+    () => selection.selectedRows.filter((p) => !unlikedIds.has(p.id)),
+    [selection.selectedRows, unlikedIds]
   )
+  const bulkUnlikeTargets = useMemo(() => bulkUnlikeRows.map((p) => p.id), [bulkUnlikeRows])
 
   const handleBulkUnlike = async () => {
+    setConfirmBulkUnlike(false)
     const targets = bulkUnlikeTargets
     if (targets.length === 0) return
 
@@ -165,8 +163,7 @@ export function LikedPagesPanel() {
 
   // CSV Export
   const handleExport = () => {
-    const listToExport =
-      selectedIds.size > 0 ? localPages.filter((p) => selectedIds.has(p.id)) : localPages
+    const listToExport = selection.count > 0 ? selection.selectedRows : localPages
 
     if (listToExport.length === 0) {
       toast.error(t("liked_pages_toast_export_empty"))
@@ -185,7 +182,7 @@ export function LikedPagesPanel() {
       p.uid,
       p.name,
       p.category,
-      unlikedIds.has(p.id) ? t("liked_pages_status_unliked") : p.status
+      unlikedIds.has(p.id) ? t("liked_pages_status_unliked") : t("liked_pages_status_liked")
     ])
 
     exportToCSV(headers, csvRows, `danh_sach_trang_da_thich_${Date.now()}.csv`)
@@ -235,14 +232,14 @@ export function LikedPagesPanel() {
             disabled={!!bulkRunning}
             icon={<Download size={13} />}>
             {t("liked_pages_export_button")} (
-            {selectedIds.size > 0 ? selectedIds.size : localPages.length})
+            {selection.count > 0 ? selection.count : localPages.length})
           </Button>
 
           {bulkUnlikeTargets.length > 0 && !bulkRunning && (
             <Button
               size="sm"
               variant="danger"
-              onClick={handleBulkUnlike}
+              onClick={() => setConfirmBulkUnlike(true)}
               icon={<ThumbsDown size={13} />}>
               {t("liked_pages_bulk_unlike_button", { count: bulkUnlikeTargets.length })}
             </Button>
@@ -298,8 +295,8 @@ export function LikedPagesPanel() {
               <th className="bm-w-8 bm-px-2 bm-py-2 bm-text-center">
                 <Checkbox
                   size="sm"
-                  checked={paginatedPages.length > 0 && selectedIds.size === paginatedPages.length}
-                  onChange={toggleSelectAll}
+                  checked={selection.allVisibleSelected}
+                  onChange={selection.toggleAllVisible}
                 />
               </th>
               <th className={cn(th, "bm-w-8 bm-text-center")}>#</th>
@@ -328,7 +325,7 @@ export function LikedPagesPanel() {
             {paginatedPages.length > 0 ? (
               paginatedPages.map((page, index) => {
                 const globalIndex = (currentPage - 1) * pageSize + index + 1
-                const isSelected = selectedIds.has(page.id)
+                const isSelected = selection.isSelected(page.id)
                 const isUnliked = unlikedIds.has(page.id)
                 const isUnliking = unlikingIds.has(page.id)
                 return (
@@ -342,7 +339,7 @@ export function LikedPagesPanel() {
                       <Checkbox
                         size="sm"
                         checked={isSelected}
-                        onChange={() => toggleSelectOne(page.id)}
+                        onChange={() => selection.toggle(page.id)}
                         disabled={isUnliked}
                       />
                     </td>
@@ -388,7 +385,7 @@ export function LikedPagesPanel() {
                     </td>
                     <td className="bm-px-2 bm-py-2">
                       <Badge tone={isUnliked ? "neutral" : "brand"} size="xs">
-                        {isUnliked ? t("liked_pages_status_unliked") : page.status}
+                        {isUnliked ? t("liked_pages_status_unliked") : t("liked_pages_status_liked")}
                       </Badge>
                     </td>
                     <td className="bm-px-2 bm-py-2 bm-text-center">
@@ -442,6 +439,17 @@ export function LikedPagesPanel() {
         onPageChange={setCurrentPage}
         onPageSizeChange={setPageSize}
       />
+
+      <ConfirmDialog
+        open={confirmBulkUnlike}
+        onOpenChange={(open) => !open && setConfirmBulkUnlike(false)}
+        title={t("liked_pages_dialog_bulk_unlike_title", { count: bulkUnlikeTargets.length })}
+        description={t("liked_pages_dialog_bulk_unlike_desc")}
+        confirmText={t("liked_pages_unlike_page_tooltip")}
+        destructive
+        onConfirm={handleBulkUnlike}>
+        <BulkTargetsPreview names={bulkUnlikeRows.map((p) => p.name)} />
+      </ConfirmDialog>
     </div>
   )
 }

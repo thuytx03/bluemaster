@@ -81,8 +81,10 @@ function Select<T>({
     if (e.key === "ArrowDown" || e.key === "ArrowUp") {
       e.preventDefault()
       if (!open) return setOpen(true)
+      if (!flat.length) return
       const dir = e.key === "ArrowDown" ? 1 : -1
-      let next = highlight
+      // nothing highlighted: ArrowDown starts at the first option, ArrowUp at the last
+      let next = highlight < 0 ? (dir === 1 ? -1 : flat.length) : highlight
       for (let i = 0; i < flat.length; i++) {
         next = (next + dir + flat.length) % flat.length
         if (!flat[next].disabled) break
@@ -102,6 +104,9 @@ function Select<T>({
       <button
         type="button"
         key={index}
+        role="option"
+        aria-selected={isSelected}
+        aria-disabled={opt.disabled || undefined}
         disabled={opt.disabled}
         onMouseEnter={() => setHighlight(index)}
         onClick={() => pick(opt)}

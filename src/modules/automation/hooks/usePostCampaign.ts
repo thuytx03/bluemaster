@@ -18,6 +18,7 @@ import {
   randInt,
   shuffle
 } from "src/modules/automation/utils/post-campaign.util"
+import { isBlockedMessage } from "src/modules/automation/utils/fb-errors.util"
 import { useFacebook } from "src/modules/facebook/hooks/useFacebookSession"
 import {
   commentOnPost as fbCommentOnPost,
@@ -28,9 +29,14 @@ import {
   uploadVideo as fbUploadVideo,
   getGroupAnonProfileId
 } from "src/modules/facebook/services/fb-post.service"
+import { delay } from "src/utils/common.util"
+import { waitWhilePaused, waitWithCountdown } from "src/utils/run-control.util"
 import { spinBare } from "src/utils/spin-text.util"
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+/** Run controller of one campaign; a new run / reset gets a new token so a stopped loop can never resume. */
+interface RunToken {
+  aborted: boolean
+}
 
 /** Runs a post campaign: posts to each group in turn with delays, rests, pause / resume / stop and a live log. */
 export function usePostCampaign() {
@@ -48,59 +54,20 @@ export function usePostCampaign() {
   const [logs, setLogs] = useState<LogEntry[]>([])
   const [countdown, setCountdown] = useState<number | null>(null)
   const [statusMsg, setStatusMsg] = useState("")
+  /** Stop was pressed and the current step (an upload / post in flight) is still finishing */
+  const [stopping, setStopping] = useState(false)
 
   const pausedRef = useRef(false)
-  const abortRef = useRef(false)
-  const groupsSinceRest = useRef(0)
-  const consecutiveErrors = useRef(0)
+  const runRef = useRef<RunToken>({ aborted: true })
 
   // Leaving the tool stops the campaign instead of posting on in the background
-  useEffect(
-    () => () => {
-      abortRef.current = true
-    },
-    []
-  )
+  useEffect(() => () => void (runRef.current.aborted = true), [])
 
-  const addLog = (entry: LogEntry) =>
+  const addLogEntry = (entry: LogEntry) =>
     setLogs((prev) => {
       const next = [...prev, entry]
       return next.length > 1000 ? next.slice(-1000) : next
     })
-
-  async function sleepWithCountdown(
-    ms: number,
-    label?: string
-  ): Promise<boolean> {
-    const totalSec = Math.ceil(ms / 1000)
-    for (let s = totalSec; s >= 0; s--) {
-      while (pausedRef.current && !abortRef.current) {
-        setCountdown(null)
-        await sleep(200)
-      }
-      if (abortRef.current) {
-        setCountdown(null)
-        return false
-      }
-      setCountdown(s)
-      if (label && s > 0)
-        setStatusMsg(
-          t("campaign_manager_runner_countdown_remaining", {
-            label,
-            seconds: s
-          })
-        )
-      if (s === 0) break
-      await sleep(1000)
-    }
-    setCountdown(null)
-    return true
-  }
-
-  async function waitIfPaused(): Promise<boolean> {
-    while (pausedRef.current && !abortRef.current) await sleep(200)
-    return !abortRef.current
-  }
 
   async function doUploadImages(files: MediaFile[]): Promise<string[]> {
     if (!files.length) return []
@@ -176,11 +143,37 @@ export function usePostCampaign() {
         return
       }
 
+      runRef.current.aborted = true
+      const token: RunToken = { aborted: false }
+      runRef.current = token
       pausedRef.current = false
-      abortRef.current = false
-      groupsSinceRest.current = 0
-      consecutiveErrors.current = 0
+      /** false once reset / a newer run replaced this run: it must not write into their UI */
+      const live = () => runRef.current === token
+      const signals = { isAborted: () => token.aborted, isPaused: () => pausedRef.current }
+      const waitIfPaused = () => waitWhilePaused(signals)
+      /** Waits with a visible countdown (deadline based, pause aware; see waitWithCountdown) */
+      const sleepWithCountdown = (ms: number, statusOf?: (seconds: number) => string) =>
+        waitWithCountdown(ms, signals, (left) => {
+          if (!live()) return
+          setCountdown(left)
+          if (statusOf && left !== null && left > 0) setStatusMsg(statusOf(left))
+        })
+      /** The short wait before a react / comment, shown in the status line only */
+      const followUpWait = (statusOf: (seconds: number) => string) =>
+        waitWithCountdown(5000, signals, (left) => {
+          if (live() && left) setStatusMsg(statusOf(left))
+        })
+      const labelled = (label: string) => (seconds: number) =>
+        t("campaign_manager_runner_countdown_remaining", { label, seconds })
+      // Logs of a replaced run are dropped
+      const addLog = (entry: LogEntry) => {
+        if (live()) addLogEntry(entry)
+      }
+      let groupsSinceRest = 0
+      let consecutiveErrors = 0
+
       setRunState("running")
+      setStopping(false)
       setError(null)
       setLogs([])
 
@@ -201,26 +194,29 @@ export function usePostCampaign() {
       const groups =
         config.maxGroups > 0 ? ordered.slice(0, config.maxGroups) : ordered
       setProgress({ current: 0, total: groups.length, success: 0, fail: 0 })
+      const report = (current: number) => {
+        if (live()) setProgress({ current, total: groups.length, success, fail })
+      }
 
       // Shuffle queue: each round uses every post once in random order, so posts are spread evenly
       let queue = shuffle(validPosts)
 
       for (let i = 0; i < groups.length; i++) {
         if (!(await waitIfPaused())) break
-        if (abortRef.current) break
 
         const group = groups[i]
         if (queue.length === 0) queue = shuffle(validPosts)
         const slot = queue.shift()!
         const ts = nowTs()
 
-        setStatusMsg(
-          t("campaign_manager_runner_status_posting_to_group", {
-            groupName: group.groupName,
-            current: i + 1,
-            total: groups.length
-          })
-        )
+        if (live())
+          setStatusMsg(
+            t("campaign_manager_runner_status_posting_to_group", {
+              groupName: group.groupName,
+              current: i + 1,
+              total: groups.length
+            })
+          )
 
         // Status background (random when several are selected)
         const statusBgIds = slot.statusBgIds ?? []
@@ -232,6 +228,8 @@ export function usePostCampaign() {
         // Upload images / video
         let photoIds: string[] = []
         let videoId: string | null = null
+        /** The slot has media but none came back: posting would send the text alone */
+        let mediaFailed = false
 
         let imagesToUpload = slot.images
         if (imagesToUpload.length > 1 && config.randomPickOneImage) {
@@ -251,6 +249,7 @@ export function usePostCampaign() {
             ts
           })
           photoIds = await doUploadImages(imagesToUpload)
+          mediaFailed = !photoIds.length
           if (photoIds.length) {
             addLog({
               name: group.groupName,
@@ -274,7 +273,8 @@ export function usePostCampaign() {
           videoId = await fbUploadVideo(slot.video, group.groupId).catch(
             () => null
           )
-          if (videoId) await sleep(2500)
+          mediaFailed = !videoId
+          if (videoId) await delay(2500)
         } else if (!isStatusPost && slot.videoLinkUrl) {
           addLog({
             name: group.groupName,
@@ -297,9 +297,12 @@ export function usePostCampaign() {
             videoId = await fbUploadVideo(fileData, group.groupId).catch(
               () => null
             )
-            if (videoId) await sleep(2500)
+            if (videoId) await delay(2500)
           }
+          mediaFailed = !videoId
         }
+        // Stop pressed during the upload: nothing is posted
+        if (!(await waitIfPaused())) break
 
         // Content
         let content = processContent(
@@ -320,7 +323,7 @@ export function usePostCampaign() {
 
         // Anonymous post — needs the group's anonymous author id
         let anonymousActorId: string | null = null
-        if (config.anonymous) {
+        if (config.anonymous && !mediaFailed) {
           anonymousActorId = await getGroupAnonProfileId(group.groupId)
           if (!anonymousActorId) {
             addLog({
@@ -331,7 +334,7 @@ export function usePostCampaign() {
               ts: nowTs()
             })
             fail++
-            setProgress({ current: i + 1, total: groups.length, success, fail })
+            report(i + 1)
             continue
           }
         }
@@ -341,32 +344,39 @@ export function usePostCampaign() {
           : null
         const checkinPlaceId = slot.checkinPlaceId ?? null
 
-        addLog({
-          name: group.groupName,
-          kind: "posting",
-          icon: "⏳",
-          msg: t("campaign_manager_runner_log_start_posting_group", {
-            groupName: group.groupName
-          }),
-          ts: nowTs()
-        })
+        if (!mediaFailed)
+          addLog({
+            name: group.groupName,
+            kind: "posting",
+            icon: "⏳",
+            msg: t("campaign_manager_runner_log_start_posting_group", {
+              groupName: group.groupName
+            }),
+            ts: nowTs()
+          })
 
-        const result = await doPostToGroup(
-          group,
-          content,
-          photoIds,
-          videoId,
-          textFormatPresetId,
-          feeling,
-          checkinPlaceId,
-          anonymousActorId,
-          slot.shareLinkUrl ?? null
-        )
+        const result = mediaFailed
+          ? {
+              ok: false,
+              postUrl: "",
+              error: t("campaign_manager_runner_log_media_failed")
+            }
+          : await doPostToGroup(
+              group,
+              content,
+              photoIds,
+              videoId,
+              textFormatPresetId,
+              feeling,
+              checkinPlaceId,
+              anonymousActorId,
+              slot.shareLinkUrl ?? null
+            )
 
         if (result.ok) {
           success++
-          consecutiveErrors.current = 0
-          groupsSinceRest.current++
+          consecutiveErrors = 0
+          groupsSinceRest++
 
           addLog({
             name: group.groupName,
@@ -382,48 +392,41 @@ export function usePostCampaign() {
           // React after posting
           if (config.reactAfterPost && result.postUrl) {
             const ids = extractPostIds(result.postUrl)
-            if (ids) {
-              for (let s = 5; s > 0; s--) {
-                if (abortRef.current || pausedRef.current) break
-                setStatusMsg(
-                  t("campaign_manager_runner_status_react_countdown", {
-                    seconds: s
-                  })
-                )
-                await sleep(1000)
-              }
-              if (!abortRef.current) {
-                await fbReactPost(ids.pId, ids.gId).catch(() => undefined)
-                addLog({
-                  name: group.groupName,
-                  kind: "success",
-                  icon: "❤️",
-                  msg: t("campaign_manager_runner_log_react_done"),
-                  ts: nowTs()
-                })
-              }
+            // Pause holds the countdown and the reaction (they never fire while paused)
+            if (
+              ids &&
+              (await followUpWait((seconds) =>
+                t("campaign_manager_runner_status_react_countdown", { seconds })
+              )) &&
+              (await waitIfPaused())
+            ) {
+              await fbReactPost(ids.pId, ids.gId).catch(() => undefined)
+              addLog({
+                name: group.groupName,
+                kind: "success",
+                icon: "❤️",
+                msg: t("campaign_manager_runner_log_react_done"),
+                ts: nowTs()
+              })
             }
           }
 
           // Comment after posting
           if (config.commentAfterPost && result.postUrl) {
             const ids = extractPostIds(result.postUrl)
-            if (ids) {
-              for (let s = 5; s > 0; s--) {
-                if (abortRef.current || pausedRef.current) break
-                setStatusMsg(
-                  t("campaign_manager_runner_status_comment_countdown", {
-                    seconds: s
-                  })
-                )
-                await sleep(1000)
+            if (
+              ids &&
+              (await followUpWait((seconds) =>
+                t("campaign_manager_runner_status_comment_countdown", { seconds })
+              )) &&
+              (await waitIfPaused())
+            ) {
+              let commentPhotoId: string | null = null
+              if (config.commentImage) {
+                const ids2 = await doUploadImages([config.commentImage])
+                commentPhotoId = ids2[0] ?? null
               }
-              if (!abortRef.current) {
-                let commentPhotoId: string | null = null
-                if (config.commentImage) {
-                  const ids2 = await doUploadImages([config.commentImage])
-                  commentPhotoId = ids2[0] ?? null
-                }
+              if (await waitIfPaused()) {
                 await fbCommentOnPost(
                   ids.pId,
                   ids.gId,
@@ -442,7 +445,7 @@ export function usePostCampaign() {
           }
         } else {
           fail++
-          consecutiveErrors.current++
+          consecutiveErrors++
           addLog({
             name: group.groupName,
             kind: "fail",
@@ -455,12 +458,24 @@ export function usePostCampaign() {
           })
         }
 
-        setProgress({ current: i + 1, total: groups.length, success, fail })
+        report(i + 1)
+
+        // Facebook limits / blocks the account: posting on would only make it worse
+        if (!result.ok && !mediaFailed && isBlockedMessage(result.error)) {
+          addLog({
+            name: systemName,
+            kind: "system",
+            icon: "🛑",
+            msg: t("campaign_manager_runner_log_stop_blocked"),
+            ts: nowTs()
+          })
+          break
+        }
 
         // Stop after too many consecutive errors
         if (
           config.skipAfterErrors > 0 &&
-          consecutiveErrors.current >= config.skipAfterErrors
+          consecutiveErrors >= config.skipAfterErrors
         ) {
           addLog({
             name: systemName,
@@ -478,10 +493,10 @@ export function usePostCampaign() {
         if (
           config.restAfterN > 0 &&
           config.restMinutes > 0 &&
-          groupsSinceRest.current >= config.restAfterN &&
+          groupsSinceRest >= config.restAfterN &&
           i < groups.length - 1
         ) {
-          groupsSinceRest.current = 0
+          groupsSinceRest = 0
           addLog({
             name: systemName,
             kind: "system",
@@ -493,15 +508,17 @@ export function usePostCampaign() {
           })
           const cont = await sleepWithCountdown(
             config.restMinutes * 60 * 1000,
-            t("campaign_manager_runner_rest_label", {
-              minutes: config.restMinutes
-            })
+            labelled(
+              t("campaign_manager_runner_rest_label", {
+                minutes: config.restMinutes
+              })
+            )
           )
           if (!cont) break
         }
 
         // Delay between groups
-        if (i < groups.length - 1 && !abortRef.current) {
+        if (i < groups.length - 1 && !token.aborted) {
           const lo = Math.max(1, config.delayMin)
           const hi = Math.max(lo, config.delayMax)
           const delaySec = randInt(lo, hi)
@@ -516,17 +533,23 @@ export function usePostCampaign() {
           })
           const cont = await sleepWithCountdown(
             delaySec * 1000,
-            t("campaign_manager_runner_delay_label")
+            labelled(t("campaign_manager_runner_delay_label"))
           )
           if (!cont) break
         }
       }
 
+      // A newer run / reset owns the state now
+      if (!live()) return
+      const stopped = token.aborted
+      // finished: a later Stop has nothing to wait for
+      token.aborted = true
       setStatusMsg("")
       setCountdown(null)
-      setRunState(abortRef.current ? "idle" : "done")
+      setStopping(false)
+      setRunState(stopped ? "idle" : "done")
 
-      if (!abortRef.current) {
+      if (!stopped) {
         addLog({
           name: systemName,
           kind: "system",
@@ -553,19 +576,23 @@ export function usePostCampaign() {
     setRunState("running")
   }, [])
 
+  /** The loop finishes the request in flight, then sets runState "idle"; `stopping` is true meanwhile */
   const stop = useCallback(() => {
-    abortRef.current = true
+    if (runRef.current.aborted) return
+    runRef.current.aborted = true
     pausedRef.current = false
-    setRunState("idle")
+    setStopping(true)
+    setRunState("running")
     setCountdown(null)
     setStatusMsg("")
   }, [])
 
   const reset = useCallback(() => {
-    abortRef.current = false
+    runRef.current.aborted = true
+    // detach the old run: whatever it still finishes no longer reaches this screen
+    runRef.current = { aborted: true }
     pausedRef.current = false
-    groupsSinceRest.current = 0
-    consecutiveErrors.current = 0
+    setStopping(false)
     setRunState("idle")
     setError(null)
     setLogs([])
@@ -576,6 +603,7 @@ export function usePostCampaign() {
 
   return {
     runState,
+    stopping,
     error,
     progress,
     logs,

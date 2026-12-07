@@ -21,8 +21,10 @@ import { runFacebookBulkAction } from "src/modules/facebook/utils/bulk-action.ut
 import { useTranslation } from "react-i18next"
 import type { BulkState } from "src/modules/facebook/types/bulk.types"
 import { useFacebook } from "src/modules/facebook/hooks/useFacebookSession"
-import { Badge, Button, Callout, Checkbox, cn, IconButton, Input } from "src/modules/shared/ui"
+import { Badge, Button, Callout, Checkbox, cn, ConfirmDialog, IconButton, Input } from "src/modules/shared/ui"
 
+import { BulkTargetsPreview } from "src/modules/account/components/BulkTargetsPreview"
+import { useBulkSelection } from "src/modules/account/hooks/useBulkSelection"
 import { useFollowing } from "src/modules/account/hooks/useFollowing"
 import type { Follower } from "src/modules/account/types/following.types"
 
@@ -43,12 +45,20 @@ export function FollowingPanel() {
   const [unfollowingIds, setUnfollowingIds] = useState<Set<string>>(new Set())
   // UI state
   const [searchQuery, setSearchQuery] = useState("")
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
   // Bulk state
   const bulkStopRef = useRef(false)
   const [bulkRunning, setBulkRunning] = useState<FollowingBulkState | null>(null)
+  const [confirmBulkUnfollow, setConfirmBulkUnfollow] = useState(false)
+
+  // Stop a running bulk action when the panel goes away.
+  useEffect(
+    () => () => {
+      bulkStopRef.current = true
+    },
+    []
+  )
 
   useEffect(() => {
     if (profile?.uid) {
@@ -57,12 +67,13 @@ export function FollowingPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.uid])
 
-  // Update local list when API loads data
+  // Mirror the API list (an empty result included), but keep the old rows
+  // while a reload has not delivered its first page yet.
   useEffect(() => {
-    if (apiFollowers && apiFollowers.length > 0) {
+    if (apiFollowers.length > 0 || state !== "loading") {
       setLocalFollowings(apiFollowers)
     }
-  }, [apiFollowers])
+  }, [apiFollowers, state])
 
   const handleReload = () => {
     load({ cursor: null, accumulate: false, forceRefresh: true })
@@ -92,26 +103,10 @@ export function FollowingPanel() {
     setCurrentPage(1)
   }, [searchQuery, pageSize])
 
-  // Selection handlers
-  const toggleSelectAll = () => {
-    if (selectedIds.size === paginatedFollowings.length) {
-      setSelectedIds(new Set())
-    } else {
-      const newSelection = new Set<string>()
-      paginatedFollowings.forEach((f) => newSelection.add(f.id))
-      setSelectedIds(newSelection)
-    }
-  }
-
-  const toggleSelectOne = (id: string) => {
-    const newSelection = new Set(selectedIds)
-    if (newSelection.has(id)) {
-      newSelection.delete(id)
-    } else {
-      newSelection.add(id)
-    }
-    setSelectedIds(newSelection)
-  }
+  const selection = useBulkSelection({
+    rows: filteredFollowings,
+    visibleRows: paginatedFollowings
+  })
 
   const handleUnfollowOne = async (id: string, name: string) => {
     setUnfollowingIds((prev) => new Set(prev).add(id))
@@ -138,16 +133,18 @@ export function FollowingPanel() {
   }
 
   // Bulk targets derived from selection + state
-  const bulkUnfollowTargets = useMemo(
-    () => Array.from(selectedIds).filter((id) => !unfollowedIds.has(id)),
-    [selectedIds, unfollowedIds]
+  const bulkUnfollowRows = useMemo(
+    () => selection.selectedRows.filter((f) => !unfollowedIds.has(f.id)),
+    [selection.selectedRows, unfollowedIds]
   )
+  const bulkUnfollowTargets = useMemo(() => bulkUnfollowRows.map((f) => f.id), [bulkUnfollowRows])
   const bulkReFollowTargets = useMemo(
-    () => Array.from(selectedIds).filter((id) => unfollowedIds.has(id)),
-    [selectedIds, unfollowedIds]
+    () => selection.selectedIds.filter((id) => unfollowedIds.has(id)),
+    [selection.selectedIds, unfollowedIds]
   )
 
   const handleBulkUnfollow = async () => {
+    setConfirmBulkUnfollow(false)
     const targets = bulkUnfollowTargets
     if (targets.length === 0) return
 
@@ -203,8 +200,7 @@ export function FollowingPanel() {
 
   // CSV export handler
   const handleExport = () => {
-    const listToExport =
-      selectedIds.size > 0 ? localFollowings.filter((f) => selectedIds.has(f.id)) : localFollowings
+    const listToExport = selection.count > 0 ? selection.selectedRows : localFollowings
 
     if (listToExport.length === 0) {
       toast.error(t("following_toast_export_empty"))
@@ -219,13 +215,18 @@ export function FollowingPanel() {
       t("following_csv_header_type"),
       t("following_csv_header_status")
     ]
-    const csvRows = listToExport.map((f, idx) => [idx + 1, f.uid, f.name, f.description, f.type, f.status])
+    const csvRows = listToExport.map((f, idx) => [
+      idx + 1,
+      f.uid,
+      f.name,
+      f.description,
+      f.type,
+      unfollowedIds.has(f.id) ? t("following_status_unfollowed") : t("following_status_following")
+    ])
 
     exportToCSV(headers, csvRows, `danh_sach_nguoi_theo_doi_${Date.now()}.csv`)
     toast.success(t("following_toast_export_success", { count: listToExport.length }))
   }
-
-  const allPageSelected = paginatedFollowings.length > 0 && selectedIds.size === paginatedFollowings.length
 
   return (
     <div className="bm-flex bm-w-full bm-flex-col bm-gap-3">
@@ -271,11 +272,11 @@ export function FollowingPanel() {
             onClick={handleExport}
             disabled={!!bulkRunning}
             icon={<Download size={13} />}>
-            {t("following_export_button")} ({selectedIds.size > 0 ? selectedIds.size : localFollowings.length})
+            {t("following_export_button")} ({selection.count > 0 ? selection.count : localFollowings.length})
           </Button>
 
           {bulkUnfollowTargets.length > 0 && !bulkRunning && (
-            <Button size="xs" variant="danger" onClick={handleBulkUnfollow} icon={<UserMinus size={13} />}>
+            <Button size="xs" variant="danger" onClick={() => setConfirmBulkUnfollow(true)} icon={<UserMinus size={13} />}>
               {t("following_bulk_unfollow_button", { count: bulkUnfollowTargets.length })}
             </Button>
           )}
@@ -333,7 +334,7 @@ export function FollowingPanel() {
       {/* List */}
       <div className="bm-overflow-hidden bm-rounded-xl bm-border bm-border-line bm-bg-surface">
         <div className="bm-flex bm-items-center bm-gap-2 bm-border-b bm-border-line bm-bg-surface-2 bm-px-3 bm-py-2 bm-text-[11px] bm-font-semibold bm-uppercase bm-tracking-wide bm-text-fg-muted">
-          <Checkbox size="sm" checked={allPageSelected} onChange={toggleSelectAll} />
+          <Checkbox size="sm" checked={selection.allVisibleSelected} onChange={selection.toggleAllVisible} />
           <span className="bm-w-6 bm-text-center">#</span>
           <span className="bm-flex-1">{t("following_table_header_name")}</span>
           <span className="bm-w-8 bm-text-center">{t("following_table_header_action")}</span>
@@ -343,7 +344,7 @@ export function FollowingPanel() {
           <ul className="bm-divide-y bm-divide-line">
             {paginatedFollowings.map((following, index) => {
               const globalIndex = (currentPage - 1) * pageSize + index + 1
-              const isSelected = selectedIds.has(following.id)
+              const isSelected = selection.isSelected(following.id)
               const isUnfollowed = unfollowedIds.has(following.id)
               const isBusy = unfollowingIds.has(following.id)
               return (
@@ -354,7 +355,7 @@ export function FollowingPanel() {
                     isSelected && "bm-bg-brand-soft/50 hover:bm-bg-brand-soft/70"
                   )}>
                   <div className="bm-pt-2.5">
-                    <Checkbox size="sm" checked={isSelected} onChange={() => toggleSelectOne(following.id)} />
+                    <Checkbox size="sm" checked={isSelected} onChange={() => selection.toggle(following.id)} />
                   </div>
                   <span className="bm-w-6 bm-pt-2.5 bm-text-center bm-font-mono bm-text-[11px] bm-text-fg-subtle">
                     {globalIndex}
@@ -392,7 +393,7 @@ export function FollowingPanel() {
                         {t("following_table_header_friends")}: {following.friends}
                       </Badge>
                       <Badge size="xs" tone={isUnfollowed ? "neutral" : "success"} title={t("following_table_header_status")}>
-                        {isUnfollowed ? t("following_status_unfollowed") : following.status}
+                        {isUnfollowed ? t("following_status_unfollowed") : t("following_status_following")}
                       </Badge>
                     </div>
                   </div>
@@ -441,6 +442,17 @@ export function FollowingPanel() {
         onPageChange={setCurrentPage}
         onPageSizeChange={setPageSize}
       />
+
+      <ConfirmDialog
+        open={confirmBulkUnfollow}
+        onOpenChange={(open) => !open && setConfirmBulkUnfollow(false)}
+        title={t("following_dialog_bulk_unfollow_title", { count: bulkUnfollowTargets.length })}
+        description={t("following_dialog_bulk_unfollow_desc")}
+        confirmText={t("following_unfollow_tooltip")}
+        destructive
+        onConfirm={handleBulkUnfollow}>
+        <BulkTargetsPreview names={bulkUnfollowRows.map((f) => f.name)} />
+      </ConfirmDialog>
     </div>
   )
 }

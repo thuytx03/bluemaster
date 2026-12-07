@@ -1,5 +1,4 @@
-import { Heart, Play, Square } from "lucide-react"
-import { useState } from "react"
+import { Heart, Play, RotateCcw, Square } from "lucide-react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
@@ -18,22 +17,39 @@ const DELAY_DEFAULTS = { minDelay: 10, maxDelay: 30 }
 export function CommentStep({
   hunter,
   selectedPosts,
+  selectionKey,
+  commentText,
+  setCommentText,
+  doReact,
+  setDoReact,
+  lastRunKey,
+  onRunStarted,
+  onNewRun,
   onBack
 }: {
   hunter: CommentHunter
   selectedPosts: CkPost[]
+  selectionKey: string
+  commentText: string
+  setCommentText: (v: string) => void
+  doReact: boolean
+  setDoReact: (v: boolean) => void
+  lastRunKey: string | null
+  onRunStarted: () => void
+  /** Clears the selection and goes back to pick new posts */
+  onNewRun: () => void
   onBack: () => void
 }) {
   const { t } = useTranslation()
   const { state, logs, results, progress, images, setImages, run, stop } =
     hunter
 
-  const [commentText, setCommentText] = useState("")
-  const [doReact, setDoReact] = useState(true)
-
   const isRunning = state === "running"
   const isDone = state === "done"
   const hasStarted = isRunning || isDone || logs.length > 0
+  // These exact posts were just commented: starting again would comment twice
+  const alreadyRun =
+    !isRunning && lastRunKey === selectionKey && (isDone || results.length > 0)
 
   const handleRun = () => {
     if (!commentText.trim()) {
@@ -44,6 +60,7 @@ export function CommentStep({
       COMMENT_HUNTER_DELAY_KEY,
       DELAY_DEFAULTS
     )
+    onRunStarted()
     void run({
       commentText,
       posts: selectedPosts,
@@ -112,16 +129,26 @@ export function CommentStep({
         />
 
         <div className="bm-flex bm-gap-2">
-          <Button
-            variant="primary"
-            block
-            onClick={handleRun}
-            loading={isRunning}
-            icon={<Play size={14} />}>
-            {isRunning
-              ? t("comment_hunter_button_running")
-              : t("comment_hunter_button_start_run")}
-          </Button>
+          {alreadyRun ? (
+            <Button
+              variant="primary"
+              block
+              onClick={onNewRun}
+              icon={<RotateCcw size={14} />}>
+              {t("comment_hunter_button_new_run")}
+            </Button>
+          ) : (
+            <Button
+              variant="primary"
+              block
+              onClick={handleRun}
+              loading={isRunning}
+              icon={<Play size={14} />}>
+              {isRunning
+                ? t("comment_hunter_button_running")
+                : t("comment_hunter_button_start_run")}
+            </Button>
+          )}
           {isRunning && (
             <Button
               variant="outline"

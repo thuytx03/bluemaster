@@ -53,7 +53,8 @@ const MultiUrlDownloadForm = () => {
       const handler = SINGLE_DOWNLOAD_HANDLERS[process.downloadType]
       await handler({ processId: process.id, url: process.url, sink })
       if (isSingleDownloadProcessExist(process.id)) {
-        updateSingleProcess(process.id, { status: "COMPLETED" })
+        const failed = useDownloadProcesses.getState().singleProcesses.find((p) => p.id === process.id)?.failedItems ?? 0
+        updateSingleProcess(process.id, { status: failed > 0 ? "FAILED" : "COMPLETED" })
       }
     } catch (err) {
       if (isSingleDownloadProcessExist(process.id)) {
@@ -67,7 +68,7 @@ const MultiUrlDownloadForm = () => {
   const handleRetry = (processId: string) => {
     const process = singleProcesses.find((p) => p.id === processId)
     if (!process) return
-    updateSingleProcess(processId, { status: "RUNNING", totalDownloadedItems: 0 })
+    updateSingleProcess(processId, { status: "RUNNING", totalDownloadedItems: 0, failedItems: 0 })
     const sink = createMediaSink(process.saveMode ?? saveMode, `facebook_${process.username || "retry"}_${Date.now()}`)
     void runProcess(process, sink).then(() =>
       sink.finish().catch((zipError: Error) => showErrorToast(zipError.message))

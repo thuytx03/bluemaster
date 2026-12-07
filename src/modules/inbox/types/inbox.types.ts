@@ -208,6 +208,8 @@ export interface ISendProgress {
   currentCustomer: ICustomer | null
   restUntil: number
   logs: ISendLogEntry[]
+  /** One entry per processed customer (not trimmed like `logs`); feeds the CSV report */
+  results?: ISendResult[]
   scheduledStartAt: number | null
   scheduledEndAt: number | null
   error?: string
@@ -247,11 +249,23 @@ export interface IInboxCampaignJob {
   skippedCount: number
   currentCustomer: ICustomer | null
   restUntil: number
+  /** Last few entries only, for the live log */
   logs: ISendLogEntry[]
+  /** Outcome of every processed customer, without message bodies; source of the report */
+  results?: ISendResult[]
   error?: string
   createdAt: number
   startedAt?: number
   finishedAt?: number
+}
+
+/** Per-customer outcome kept for the whole campaign (no message body, so it stays small) */
+export interface ISendResult {
+  customerId: string
+  customerName: string
+  status: ISendLogEntry['status']
+  timestamp: number
+  error?: string
 }
 
 export interface ISendLogEntry {

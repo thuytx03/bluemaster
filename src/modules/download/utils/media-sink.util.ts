@@ -1,6 +1,7 @@
 import { DOWNLOAD_ROOT_FOLDER } from "src/constants/download.constants"
 import { ERemoteMessageType } from "src/constants/enum"
 import { chromeUtils } from "src/utils/chrome.util"
+import { FatalDownloadError } from "src/utils/download.util"
 import { joinPath, sanitizeFilename } from "src/utils/file.util"
 import { createZipBlob, IZipEntry } from "src/utils/zip.util"
 
@@ -112,7 +113,7 @@ const zipSink = (zipName: string): IMediaSink => {
         return
       }
       if (totalBytes + data.length > MAX_ZIP_TOTAL_BYTES) {
-        throw new Error("ZIP quá lớn (hơn 1,5 GB). Hãy chọn lưu từng file hoặc thu hẹp khoảng thời gian.")
+        throw new FatalDownloadError("ZIP quá lớn (hơn 1,5 GB). Hãy chọn lưu từng file hoặc thu hẹp khoảng thời gian.")
       }
       totalBytes += data.length
       entries.push({ name: uniqueName(filename), data, mtime: new Date() })

@@ -25,7 +25,8 @@ const OutputBlock = ({
   value,
   exportMenu,
   downloadLabel,
-  placeholder
+  placeholder,
+  hiddenNotice
 }: {
   title: string
   icon: JSX.Element
@@ -33,6 +34,8 @@ const OutputBlock = ({
   exportMenu: DropdownItem[]
   downloadLabel: string
   placeholder: string
+  /** When set, the value stays in memory (copy / download only) and this notice is shown instead */
+  hiddenNotice?: string
 }) => (
   <Surface
     title={title}
@@ -48,16 +51,38 @@ const OutputBlock = ({
         </Dropdown>
       </>
     }>
-    <Textarea
-      placeholder={placeholder}
-      value={value}
-      readOnly
-      mono
-      rows={value ? 7 : 3}
-      className="bm-max-h-60"
-    />
+    {hiddenNotice && value ? (
+      <Callout tone="secure" compact>
+        {hiddenNotice}
+      </Callout>
+    ) : (
+      <Textarea
+        placeholder={placeholder}
+        value={value}
+        readOnly
+        mono
+        rows={value ? 7 : 3}
+        className="bm-max-h-60"
+      />
+    )}
   </Surface>
 )
+
+/**
+ * The sidebar lives in an open shadow root on facebook.com, so anything rendered
+ * into the DOM is readable by facebook.com page scripts. Cookies of other sites
+ * (HttpOnly included) are therefore never rendered: they stay in memory and are
+ * only copied to the clipboard or downloaded.
+ */
+const FB_HOST_RE = /(^|\.)(facebook\.com|messenger\.com)$/i
+
+const isFacebookUrl = (url: string) => {
+  try {
+    return FB_HOST_RE.test(new URL(url).hostname)
+  } catch {
+    return false
+  }
+}
 
 const ExportCookiesPage = () => {
   const { t } = useTranslation()
@@ -65,6 +90,8 @@ const ExportCookiesPage = () => {
   const [cookies, setCookies] = useState<string>("")
   const [cookieString, setCookieString] = useState<string>("")
   const [loading, setLoading] = useState(false)
+  const [cookieCount, setCookieCount] = useState(0)
+  const [revealable, setRevealable] = useState(true)
   const cleanUrl = url.replace(/^https?:\/\//i, "")
   const fileName = `${cleanUrl}_${new Date().toLocaleDateString("vi-VN").replace(/\//g, "-")}`
 
@@ -88,6 +115,8 @@ const ExportCookiesPage = () => {
             2
           )
 
+          setRevealable(isFacebookUrl(validUrl))
+          setCookieCount(cookiesArray.length)
           setCookies(cookieJson)
           setCookieString(
             cookiesArray
@@ -168,6 +197,7 @@ const ExportCookiesPage = () => {
         exportMenu={exportMenu(cookies)}
         downloadLabel={t("download_file")}
         placeholder={t("cookies_placeholder")}
+        hiddenNotice={revealable ? undefined : t("cookies_hidden_notice", { count: cookieCount })}
       />
       <OutputBlock
         title={t("extract_cookies_from_string", { url: cleanUrl })}
@@ -176,6 +206,7 @@ const ExportCookiesPage = () => {
         exportMenu={exportMenu(cookieString)}
         downloadLabel={t("download_file")}
         placeholder={t("cookies_placeholder")}
+        hiddenNotice={revealable ? undefined : t("cookies_hidden_notice", { count: cookieCount })}
       />
     </PageContainer>
   )

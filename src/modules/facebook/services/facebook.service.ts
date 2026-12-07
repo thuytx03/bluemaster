@@ -5,7 +5,7 @@ import { ESocialProvider } from "src/constants/enum"
 import { SINGLE_DOWNLOAD_URL_PATTERNS } from "src/constants/regex.constants"
 import { MAX_RETRY_REQUEST, REQUEST_ACCEPT_HEADER } from "src/constants/app.constants"
 import useAuthStore from "src/stores/auth.store"
-import { chromeUtils } from "src/utils/chrome.util"
+import { parseFbJsonLines } from "src/modules/facebook/utils/fb-parser.util"
 import { IFacebookAccount } from "src/modules/facebook/types/account.types"
 import { IMediaItem, IPagedResult } from "src/modules/download/types/download.types"
 import { ESingleDownloadType } from "src/constants/enum"
@@ -46,11 +46,7 @@ const makeRequestToFb = async (docID: string, query: any) => {
 /** GraphQL sometimes answers with NDJSON; keep only the first JSON line. */
 const parseFirstJsonLine = (data: unknown): any => {
   if (typeof data !== "string") return data
-  try {
-    return JSON.parse(data.split("\n")[0] ?? "null")
-  } catch {
-    return null
-  }
+  return parseFbJsonLines(data)[0] ?? null
 }
 
 /** Pick the HD progressive url, falling back to SD. */
@@ -148,8 +144,9 @@ const firstSuccessful = async <T>(fetchers: (() => Promise<T | null>)[]): Promis
   return null
 }
 
+// no cursor means no next page: an empty cursor would refetch the first page forever
 const toPagination = (pageInfo: any) => ({
-  hasNextPage: !!pageInfo?.has_next_page,
+  hasNextPage: !!pageInfo?.has_next_page && !!pageInfo?.end_cursor,
   nextCursor: pageInfo?.end_cursor ?? ""
 })
 
@@ -167,10 +164,11 @@ const unescapeFbText = (text: string) => {
 
 const getFacebookAccountData = async () => {
   try {
-    const cookies = await chromeUtils.getChromeCookies("facebook.com")
+    // The browser attaches the facebook.com cookies itself (a `cookie` header is forbidden anyway)
     const axiosInstance = axios.create({
       baseURL: "https://www.facebook.com",
-      headers: { cookie: cookies, Accept: REQUEST_ACCEPT_HEADER }
+      withCredentials: true,
+      headers: { Accept: REQUEST_ACCEPT_HEADER }
     })
     const { data: rawData } = await axiosInstance.get("/")
 
@@ -187,7 +185,6 @@ const getFacebookAccountData = async () => {
       name: profileInfor.name,
       username: profileInfor.name,
       avatar: profileInfor.profile_picture.uri,
-      cookies,
       fbDtsg
     }
     return fbAccountData

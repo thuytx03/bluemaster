@@ -36,14 +36,19 @@ async function getTotalReactionCount(id: string) {
 
     if (!CACHED[id]) {
         CACHED[id] = 'loading'
-        const res: { total: number; each: Record<string, number> } = { total: 0, each: {} }
-        for (const [name, reactionId] of Object.entries(ReactionId)) {
-            const count = await getPostReactionsCount(id, reactionId)
-            res.total += count
-            res.each[name] = count
-            setText(`❤️ Bluemaster: Counting ${name}... Total: ${fmt.format(res.total)}`)
+        try {
+            const res: { total: number; each: Record<string, number> } = { total: 0, each: {} }
+            for (const [name, reactionId] of Object.entries(ReactionId)) {
+                const count = await getPostReactionsCount(id, reactionId)
+                res.total += count
+                res.each[name] = count
+                setText(`❤️ Bluemaster: Counting ${name}... Total: ${fmt.format(res.total)}`)
+            }
+            CACHED[id] = res
+        } finally {
+            // A failed count must not leave the post stuck in 'loading' forever
+            if (CACHED[id] === 'loading') delete CACHED[id]
         }
-        CACHED[id] = res
     }
 
     const result = CACHED[id] as { total: number; each: Record<string, number> }

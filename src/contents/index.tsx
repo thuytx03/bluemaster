@@ -327,6 +327,10 @@ const RootContent = () => {
     if (!host) return
 
     const ensureOnTop = () => {
+      // Moving the host blurs whatever is focused in the sidebar (typing would
+      // be interrupted): wait until focus leaves it, the interval retries
+      const active = document.activeElement
+      if (active && (active === host || host.contains(active))) return
       if (host.parentElement && host.nextElementSibling !== null) {
         host.parentElement.appendChild(host)
       }

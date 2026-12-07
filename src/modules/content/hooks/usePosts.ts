@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react"
+import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import postsService from "src/modules/content/services/posts.service"
@@ -16,9 +16,23 @@ export const usePosts = () => {
   const [posts, setPosts] = useState<Post[]>([])
   const [hasNextPage, setHasNextPage] = useState(false)
   const [endCursor, setEndCursor] = useState<string | null>(null)
+  /** Bumped by every new load and on unmount: a walk whose token is stale stops at the next page */
+  const loadTokenRef = useRef(0)
+  /** Stories removed by an action while a walk may still be running; never re-added from its pages */
+  const handledIdsRef = useRef(new Set<string>())
+
+  useEffect(
+    () => () => {
+      loadTokenRef.current += 1
+    },
+    []
+  )
 
   const load = useCallback(
     async ({ cursor = null, accumulate = false, forceRefresh = false }: PostsLoadOptions = {}): Promise<void> => {
+      const token = ++loadTokenRef.current
+      const isStale = () => token !== loadTokenRef.current
+      const withoutHandled = (list: Post[]) => list.filter((p) => !handledIdsRef.current.has(p.storyId))
       setState("loading")
       setError(null)
 
@@ -42,16 +56,26 @@ export const usePosts = () => {
           }
         }
 
-        const result = await postsService.fetchAllPosts(uid, cursor, accumulate ? posts : [], (list, nextCursor, hasNext) => {
-          setPosts(list)
-          setEndCursor(nextCursor)
-          setHasNextPage(hasNext)
-        })
+        const result = await postsService.fetchAllPosts(
+          uid,
+          cursor,
+          accumulate ? posts : [],
+          (list, nextCursor, hasNext) => {
+            if (isStale()) return
+            setPosts(withoutHandled(list))
+            setEndCursor(nextCursor)
+            setHasNextPage(hasNext)
+          },
+          isStale
+        )
+        // A newer load (or unmount) took over: it owns the state now
+        if (isStale()) return
         if (result.complete) {
-          saveToLocalStorageWithExpiry(cacheKey, result.list, CACHE_TIME.ONE_DAY)
+          saveToLocalStorageWithExpiry(cacheKey, withoutHandled(result.list), CACHE_TIME.ONE_DAY)
         }
         setState("success")
       } catch (err) {
+        if (isStale()) return
         setState("error")
         setError(err instanceof Error ? err.message : t("posts_error_load_failed"))
       }
@@ -66,6 +90,7 @@ export const usePosts = () => {
 
     const success = await postsService.runPostAction(uid, type, storyId)
     if (success) {
+      handledIdsRef.current.add(storyId)
       setPosts((prev) => prev.filter((p) => p.storyId !== storyId))
       const cacheKey = cacheKeyOf(uid)
       const cached = getFromLocalStorageWithExpiry<Post[]>(cacheKey)

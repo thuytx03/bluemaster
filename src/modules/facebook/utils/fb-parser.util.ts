@@ -1,24 +1,81 @@
+const FB_GUARD = /^\s*for\s*\(;;\);/
+
+/** Removes Facebook's `for (;;);` anti-JSON-hijacking prefix. */
+export function stripFbGuard(text: string): string {
+  return text.replace(FB_GUARD, "")
+}
+
+/**
+ * Canonical Facebook body parser: strips the `for (;;);` guard and parses the
+ * body as one JSON value; when that fails (NDJSON / streamed GraphQL), every
+ * non-blank line is parsed on its own and bad lines are skipped.
+ * Returns the parsed values (a single JSON array body is returned as-is,
+ * a single object as `[obj]`); `[]` when nothing parses.
+ */
+export function parseFbJsonLines(rawText: unknown): Record<string, unknown>[] {
+  if (rawText == null || rawText === "") return []
+  if (typeof rawText === "object")
+    return Array.isArray(rawText)
+      ? (rawText as Record<string, unknown>[])
+      : [rawText as Record<string, unknown>]
+  const cleaned = stripFbGuard(String(rawText)).trim()
+  if (!cleaned) return []
+  try {
+    const whole = JSON.parse(cleaned)
+    if (Array.isArray(whole)) return whole as Record<string, unknown>[]
+    return whole && typeof whole === "object"
+      ? [whole as Record<string, unknown>]
+      : []
+  } catch {
+    /* NDJSON: parse line by line */
+  }
+  const out: Record<string, unknown>[] = []
+  for (const line of cleaned.split(/\r?\n/)) {
+    const l = stripFbGuard(line).trim()
+    if (!l) continue
+    try {
+      const v = JSON.parse(l)
+      if (v && typeof v === "object") out.push(v as Record<string, unknown>)
+    } catch {
+      /* skip the bad line, keep the others */
+    }
+  }
+  return out
+}
+
+/**
+ * Parses a whole Facebook JSON body (guard stripped); `undefined` when it is
+ * not a single JSON value.
+ */
+export function parseFbJson(rawText: string): unknown {
+  try {
+    return JSON.parse(stripFbGuard(rawText))
+  } catch {
+    return undefined
+  }
+}
+
+/** Outermost `{…}` of a body with junk around it, parsed; `undefined` on failure. */
+function parseOutermostObject(text: string): Record<string, unknown> | undefined {
+  const s = text.indexOf("{")
+  const e = text.lastIndexOf("}")
+  if (s === -1 || e <= s) return undefined
+  try {
+    return JSON.parse(text.substring(s, e + 1)) as Record<string, unknown>
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * Parse raw GraphQL response body (multi-line JSON, "for (;;);" prefix) into chunks.
  * Facebook sometimes returns 2+ JSON objects on separate lines:
  *   chunks[0] → data (edges)
  *   chunks[1] → may contain page_info separately
+ * A malformed line is skipped instead of dropping the whole response.
  */
 export function parseGraphqlChunks(rawText: string): Record<string, unknown>[] {
-  if (!rawText) return []
-  try {
-    const cleaned = rawText.replace(/for\s*\(;;\);/, "").trim()
-    if (cleaned.startsWith("[")) {
-      return JSON.parse(cleaned) as Record<string, unknown>[]
-    }
-    return cleaned
-      .split("\n")
-      .map((l) => l.trim())
-      .filter(Boolean)
-      .map((l) => JSON.parse(l) as Record<string, unknown>)
-  } catch {
-    return []
-  }
+  return parseFbJsonLines(rawText)
 }
 
 /**
@@ -50,33 +107,14 @@ export function parseGraphqlResponse(
   text: string,
   t?: TFunction
 ): Record<string, unknown> {
-  let cleaned = text
-  if (cleaned.startsWith("for (;;);")) cleaned = cleaned.substring(9)
-  try {
-    return JSON.parse(cleaned) as Record<string, unknown>
-  } catch {
-    /* fallback */
-  }
-  const s = cleaned.indexOf("{")
-  const e = cleaned.lastIndexOf("}")
-  if (s !== -1 && e > s) {
-    try {
-      return JSON.parse(cleaned.substring(s, e + 1)) as Record<string, unknown>
-    } catch {
-      /* ignore */
-    }
-  }
-  const lines = cleaned.split("\n")
-  for (const line of lines) {
-    const trimmedLine = line.trim()
-    if (!trimmedLine || !trimmedLine.startsWith("{")) continue
-    try {
-      const obj = JSON.parse(trimmedLine) as Record<string, unknown>
-      if (obj.data) return obj
-    } catch {
-      /* skip */
-    }
-  }
+  const whole = parseFbJson(text)
+  if (whole && typeof whole === "object")
+    return whole as Record<string, unknown>
+  const cleaned = stripFbGuard(text)
+  const outer = parseOutermostObject(cleaned)
+  if (outer) return outer
+  const withData = parseFbJsonLines(cleaned).find((o) => o.data)
+  if (withData) return withData
   throw new Error(
     t
       ? t("shared_graphql_response_parse_error")
@@ -88,20 +126,10 @@ export function parseGraphqlResponse(
  * Parse a JSON-only response body (for video upload etc), strips "for (;;);".
  */
 export function parseJsonResponse(text: string): Record<string, unknown> {
-  const cleaned = text.startsWith("for (;;);") ? text.substring(9) : text
-  try {
-    return JSON.parse(cleaned) as Record<string, unknown>
-  } catch {
-    /* fallback */
-  }
-  const m = cleaned.match(/\{[\s\S]*\}/)
-  if (m)
-    try {
-      return JSON.parse(m[0]) as Record<string, unknown>
-    } catch {
-      /* ignore */
-    }
-  return {}
+  const whole = parseFbJson(text)
+  if (whole && typeof whole === "object")
+    return whole as Record<string, unknown>
+  return parseOutermostObject(stripFbGuard(text)) ?? {}
 }
 
 /** Decode a base64 story ID to numeric post ID. */
@@ -144,13 +172,24 @@ export function extractVideoId(text: string): string | null {
   return m ? m[1] : null
 }
 
-/** Deep-search an object for a key by name (BFS-ish, max depth 15). */
-export function findDeep(obj: unknown, key: string, depth = 0): unknown {
+/**
+ * Canonical deep key search: returns the value of the nearest `key` (checked
+ * at each level before descending, max depth 15) whose value passes
+ * `condition(value, parent)`; `null` when none.
+ */
+export function findDeep(
+  obj: unknown,
+  key: string,
+  condition: (value: unknown, parent: Record<string, unknown>) => boolean = () =>
+    true,
+  depth = 0
+): unknown {
   if (depth > 15 || !obj || typeof obj !== "object") return null
   const rec = obj as Record<string, unknown>
-  if (key in rec) return rec[key]
+  if (!Array.isArray(obj) && key in rec && condition(rec[key], rec))
+    return rec[key]
   for (const v of Object.values(rec)) {
-    const found = findDeep(v, key, depth + 1)
+    const found = findDeep(v, key, condition, depth + 1)
     if (found !== null) return found
   }
   return null

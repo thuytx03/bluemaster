@@ -7,8 +7,10 @@ import { normalizeForSearch } from "src/configs/tools.config"
 import {
   PostRadarStepIndicator,
   PostThumb,
-  PostTypeBadge
+  PostTypeBadge,
+  safePermalink
 } from "src/modules/automation/components/post-radar/PostRadarParts"
+import { usePagedRows } from "src/modules/automation/components/shared/usePagedRows"
 import type { PostRadarController } from "src/modules/automation/hooks/usePostRadar"
 import { usePostRadarGroups } from "src/modules/automation/hooks/usePostRadarGroups"
 import type {
@@ -28,6 +30,7 @@ import {
   Callout,
   Checkbox,
   cn,
+  ConfirmDialog,
   EmptyState,
   IconButton,
   Input,
@@ -37,13 +40,35 @@ import {
   Textarea
 } from "src/modules/shared/ui"
 
+/** Above this many posts (posts × groups) the run asks for a confirmation */
+const CONFIRM_ABOVE = 20
+
+/** Step 2 form state, owned by the panel so it survives going back to step 1 / 3 */
+export interface LeechSettings {
+  selectedGroups: Set<string>
+  isAnonymous: boolean
+  postMode: RadarPostMode
+  cloneCaption: string
+}
+
+export const DEFAULT_LEECH_SETTINGS: LeechSettings = {
+  selectedGroups: new Set(),
+  isAnonymous: false,
+  postMode: "share",
+  cloneCaption: ""
+}
+
 /** Step 2: pick target groups, review the selected posts and the post mode. */
 export default function PostRadarLeech({
   scanner,
+  settings,
+  onSettingsChange,
   onBack,
   onStartRun
 }: {
   scanner: PostRadarController
+  settings: LeechSettings
+  onSettingsChange: (update: (prev: LeechSettings) => LeechSettings) => void
   onBack: () => void
   onStartRun: (
     selectedPosts: RadarPost[],
@@ -61,11 +86,16 @@ export default function PostRadarLeech({
     fetchGroups,
     syncFromFacebook
   } = usePostRadarGroups()
-  const [selectedGroups, setSelectedGroups] = useState<Set<string>>(new Set())
-  const [isAnonymous, setIsAnonymous] = useState(false)
-  const [postMode, setPostMode] = useState<RadarPostMode>("share")
-  const [cloneCaption, setCloneCaption] = useState("")
+  const { selectedGroups, isAnonymous, postMode, cloneCaption } = settings
+  const patch = (p: Partial<LeechSettings>) =>
+    onSettingsChange((prev) => ({ ...prev, ...p }))
+  const setSelectedGroups = (update: (prev: Set<string>) => Set<string>) =>
+    onSettingsChange((prev) => ({
+      ...prev,
+      selectedGroups: update(prev.selectedGroups)
+    }))
   const [groupSearch, setGroupSearch] = useState("")
+  const [confirmOpen, setConfirmOpen] = useState(false)
 
   useEffect(() => {
     void fetchGroups()
@@ -85,6 +115,8 @@ export default function PostRadarLeech({
         g.groupId.includes(groupSearch.trim())
     )
   }, [allGroups, groupSearch])
+  const { rows: groupRows, pager: groupPager } = usePagedRows(filteredGroups)
+  const totalActions = selectedPosts.length * targetGroups.length
   const allFilteredChecked =
     filteredGroups.length > 0 &&
     filteredGroups.every((g) => selectedGroups.has(g.groupId))
@@ -120,11 +152,21 @@ export default function PostRadarLeech({
       toast.error(t("post_radar_toast_no_groups_selected"))
       return
     }
+    if (totalActions > CONFIRM_ABOVE) setConfirmOpen(true)
+    else startRun()
+  }
+
+  const startRun = () => {
     const { minDelay, maxDelay } = getDelayConfig(
       POST_RADAR_DELAY_KEY,
       POST_RADAR_DELAY_DEFAULTS
     )
-    onStartRun(selectedPosts, targetGroups, {
+    // Share mode posts the permalink: never pass an imported non-Facebook URL on
+    const safePosts = selectedPosts.map((p) => ({
+      ...p,
+      permalink: safePermalink(p)
+    }))
+    onStartRun(safePosts, targetGroups, {
       delayMin: minDelay,
       delayMax: maxDelay,
       isAnonymous,
@@ -213,7 +255,7 @@ export default function PostRadarLeech({
                 ` · ${t("post_radar_groups_selected_count", { count: selectedGroups.size })}`}
             </p>
             <div className="bm-max-h-[260px] bm-overflow-y-auto">
-              {filteredGroups.map((g) => {
+              {groupRows.map((g) => {
                 const isSel = selectedGroups.has(g.groupId)
                 return (
                   <div
@@ -248,6 +290,7 @@ export default function PostRadarLeech({
                 )
               })}
             </div>
+            {groupPager && <div className="bm-px-3 bm-pb-2">{groupPager}</div>}
           </>
         )}
       </Surface>
@@ -293,7 +336,7 @@ export default function PostRadarLeech({
                   </span>
                 </div>
                 <a
-                  href={p.permalink}
+                  href={safePermalink(p)}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="bm-line-clamp-2 bm-text-[12px] bm-font-medium bm-text-brand-ink hover:bm-underline">
@@ -304,7 +347,7 @@ export default function PostRadarLeech({
                 </a>
               </div>
               <a
-                href={p.permalink}
+                href={safePermalink(p)}
                 target="_blank"
                 rel="noopener noreferrer"
                 aria-label={t("post_radar_open_post")}
@@ -334,7 +377,7 @@ export default function PostRadarLeech({
             variant="cards"
             columns={2}
             value={postMode}
-            onChange={setPostMode}
+            onChange={(v) => patch({ postMode: v })}
             options={[
               {
                 value: "share",
@@ -355,7 +398,7 @@ export default function PostRadarLeech({
               </label>
               <Textarea
                 value={cloneCaption}
-                onChange={(e) => setCloneCaption(e.target.value)}
+                onChange={(e) => patch({ cloneCaption: e.target.value })}
                 placeholder={t("post_radar_clone_caption_placeholder")}
                 rows={2}
               />
@@ -366,7 +409,7 @@ export default function PostRadarLeech({
         <Checkbox
           size="sm"
           checked={isAnonymous}
-          onChange={setIsAnonymous}
+          onChange={(v) => patch({ isAnonymous: v })}
           label={
             <span className="bm-text-[12px] bm-text-fg-muted">
               {t("post_radar_post_anonymous")}
@@ -379,13 +422,28 @@ export default function PostRadarLeech({
           block
           icon={<Play size={14} />}
           onClick={handleStart}>
-          {t("post_radar_start_posting")}
+          {totalActions > 0
+            ? t("post_radar_start_posting_count", { count: totalActions })
+            : t("post_radar_start_posting")}
         </Button>
       </Surface>
 
       <Callout tone="info" compact title={t("post_radar_track_hint_title")}>
         {t("post_radar_track_hint_desc")}
       </Callout>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title={t("post_radar_confirm_title")}
+        description={t("post_radar_confirm_description", {
+          count: totalActions,
+          posts: selectedPosts.length,
+          groups: targetGroups.length
+        })}
+        confirmText={t("post_radar_start_posting")}
+        onConfirm={startRun}
+      />
     </div>
   )
 }

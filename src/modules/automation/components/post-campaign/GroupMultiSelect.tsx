@@ -3,6 +3,7 @@ import { useMemo, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { normalizeForSearch } from "src/configs/tools.config"
+import { useShowMore } from "src/modules/automation/components/shared/useShowMore"
 import type { PostGroup } from "src/modules/automation/types/post-campaign.types"
 import {
   Badge,
@@ -51,6 +52,8 @@ export function GroupMultiSelect({
         )
       : groups
   }, [groups, search])
+
+  const { visible, more } = useShowMore(filtered)
 
   const toggle = (g: PostGroup) =>
     onChange(
@@ -115,7 +118,7 @@ export function GroupMultiSelect({
                 {t("campaign_manager_no_groups_found")}
               </p>
             ) : (
-              filtered.map((g) => (
+              visible.map((g) => (
                 <div
                   key={g.groupId}
                   onClick={() => toggle(g)}
@@ -134,6 +137,7 @@ export function GroupMultiSelect({
                 </div>
               ))
             )}
+            {more}
           </div>
           <div className="bm-flex bm-justify-between bm-gap-2 bm-border-t bm-border-line bm-pt-2">
             <Button

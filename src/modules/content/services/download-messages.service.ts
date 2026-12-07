@@ -104,22 +104,21 @@ export async function fetchMessageThreads(uid: string, fallbacks: ThreadNameFall
   return rawThreads.map((node) => formatThread(node, uid, fallbacks))
 }
 
-/**
- * Pages backwards through a thread (newest first, 500 per request) until
- * `limit` messages are collected, Facebook reports no previous page, or
- * `shouldStop` returns true. Messages come back oldest → newest.
- */
-export async function fetchThreadMessages(
-  uid: string,
-  { threadId, limit, onProgress, shouldStop }: FetchThreadMessagesOptions
-): Promise<RawMessage[]> {
-  const allMessages: RawMessage[] = []
-  let beforeTimestamp: number = Date.now()
-  let hasPreviousPage = true
+/** Why a paged read of a thread ended. Only "end" means every message was read. */
+export type ThreadMessagesEndReason = "end" | "limit" | "stopped" | "error"
 
-  while (allMessages.length < limit && hasPreviousPage) {
-    if (shouldStop?.()) break
+export interface ThreadMessagesResult {
+  /** Messages oldest → newest, deduplicated by message id. */
+  messages: RawMessage[]
+  /** True only when Facebook reported no older page and no page failed. */
+  complete: boolean
+  reason: ThreadMessagesEndReason
+}
 
+const messageKey = (m: RawMessage) => m.message_id ?? m.id ?? ""
+
+async function fetchMessagesPage(uid: string, threadId: string, count: number, before: number) {
+  try {
     const response = await fetchGraphQl({
       fb_api_req_friendly_name: DATA_GRAPHQL.MESSAGES.name,
       fb_api_caller_class: "RelayModern",
@@ -127,45 +126,96 @@ export async function fetchThreadMessages(
       doc_id: DATA_GRAPHQL.MESSAGES.docId,
       variables: {
         id: threadId,
-        message_limit: Math.min(limit - allMessages.length, DATA_GRAPHQL.MESSAGES.pageSize),
+        message_limit: count,
         load_messages: true,
         load_read_receipts: true,
-        before: beforeTimestamp
+        before
       }
     })
-
     const parsed = parseSafe(response?.data?.body) as MessagesQueryResult | null
-    const messagesConnection = parsed?.data?.message_thread?.messages
-    const nodes: RawMessage[] = messagesConnection?.nodes ?? []
+    return parsed?.data?.message_thread?.messages ?? null
+  } catch (e) {
+    console.error("Failed to fetch a messages page:", e)
+    return null
+  }
+}
 
-    if (nodes.length === 0) break
+/**
+ * Pages backwards through a thread (newest first, 500 per request) until
+ * `limit` messages are collected, Facebook reports no previous page, or
+ * `shouldStop` returns true. A failing page is retried once; if it fails
+ * again the read stops with `complete: false, reason: "error"`.
+ */
+export async function fetchThreadMessagesChecked(
+  uid: string,
+  { threadId, limit, onProgress, shouldStop }: FetchThreadMessagesOptions
+): Promise<ThreadMessagesResult> {
+  let allMessages: RawMessage[] = []
+  const seen = new Set<string>()
+  let beforeTimestamp: number = Date.now()
+  let pagesRead = 0
 
-    allMessages.unshift(...nodes)
+  while (true) {
+    if (allMessages.length >= limit) return { messages: allMessages, complete: false, reason: "limit" }
+    if (shouldStop?.()) return { messages: allMessages, complete: false, reason: "stopped" }
 
-    hasPreviousPage = messagesConnection?.page_info?.has_previous_page ?? false
+    // +1 so an inclusive `before` cursor (boundary message returned again) still yields a new message.
+    const count = Math.min(limit - allMessages.length + 1, DATA_GRAPHQL.MESSAGES.pageSize)
+    // An empty page after Facebook said older messages exist is treated as a failure, like a broken response.
+    const isBad = (c: Awaited<ReturnType<typeof fetchMessagesPage>>) =>
+      !c || ((c.nodes ?? []).length === 0 && pagesRead > 0)
 
-    if (hasPreviousPage) {
-      const nextBefore = parseInt(nodes[0]?.timestamp_precise ?? "0", 10)
-      // Guard: a cursor that does not move back in time would refetch the same page forever.
-      if (!nextBefore || nextBefore >= beforeTimestamp) {
-        hasPreviousPage = false
-      } else {
-        beforeTimestamp = nextBefore
-      }
+    let connection = await fetchMessagesPage(uid, threadId, count, beforeTimestamp)
+    if (isBad(connection)) {
+      await delay(DATA_GRAPHQL.MESSAGES.pageDelayMs * 2)
+      if (shouldStop?.()) return { messages: allMessages, complete: false, reason: "stopped" }
+      connection = await fetchMessagesPage(uid, threadId, count, beforeTimestamp)
+    }
+    if (!connection || isBad(connection)) return { messages: allMessages, complete: false, reason: "error" }
+
+    const nodes: RawMessage[] = connection.nodes ?? []
+    pagesRead++
+    if (nodes.length === 0) return { messages: allMessages, complete: true, reason: "end" }
+
+    // The `before` cursor may be inclusive, so the boundary message can come back twice.
+    const fresh = nodes.filter((m) => {
+      const key = messageKey(m)
+      if (!key) return true
+      if (seen.has(key)) return false
+      seen.add(key)
+      return true
+    })
+    allMessages.unshift(...fresh)
+    const trimmed = allMessages.length > limit
+    if (trimmed) allMessages = allMessages.slice(-limit)
+    onProgress?.(allMessages.length, limit)
+    if (trimmed) return { messages: allMessages, complete: false, reason: "limit" }
+
+    if (!connection.page_info?.has_previous_page) {
+      return { messages: allMessages, complete: true, reason: "end" }
     }
 
-    onProgress?.(allMessages.length, limit)
+    const nextBefore = parseInt(nodes[0]?.timestamp_precise ?? "0", 10)
+    // Guard: a cursor that does not move back in time would refetch the same page forever.
+    if (!nextBefore || nextBefore >= beforeTimestamp || fresh.length === 0) {
+      return { messages: allMessages, complete: false, reason: "error" }
+    }
+    beforeTimestamp = nextBefore
 
     await delay(DATA_GRAPHQL.MESSAGES.pageDelayMs)
   }
+}
 
-  return allMessages
+/** Same read as `fetchThreadMessagesChecked`, returning only the messages (may be partial). */
+export async function fetchThreadMessages(uid: string, options: FetchThreadMessagesOptions): Promise<RawMessage[]> {
+  return (await fetchThreadMessagesChecked(uid, options)).messages
 }
 
 const downloadMessagesService = {
   formatThread,
   fetchMessageThreads,
-  fetchThreadMessages
+  fetchThreadMessages,
+  fetchThreadMessagesChecked
 }
 
 export default downloadMessagesService

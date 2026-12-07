@@ -86,7 +86,7 @@ export const useOutgoingRequests = () => {
                 setError(err instanceof Error ? err.message : 'An error occurred');
             }
         },
-        [outgoingRequests],
+        [outgoingRequests, t],
     );
 
     const cancelOutgoingRequest = async (id: string): Promise<boolean> => {

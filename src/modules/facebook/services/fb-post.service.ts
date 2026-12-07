@@ -9,6 +9,7 @@
  * service worker's `INBOX_UPLOAD_MEDIA` / `UPLOAD_VIDEO_CHUNK` actions.
  */
 import {
+  delay,
   fbFetch,
   getSessionTokens,
   sendBgAction,
@@ -30,6 +31,7 @@ import {
   extractVideoId,
   findDeep,
   findGroupIdInSections,
+  parseFbJsonLines,
   parseGraphqlChunks,
   parseGraphqlResponse,
   parseJsonResponse,
@@ -66,6 +68,17 @@ function request(
     fbFetch(url, init)
   ])
 }
+
+/**
+ * A write got no readable answer: it may still have gone through, so it is
+ * never retried (a retry could publish the same content twice).
+ */
+const AMBIGUOUS_WRITE_ERROR =
+  "No readable response from Facebook. The post may have gone through: check the group before trying again."
+
+/** Note for a `story_create` without a link (typically waiting for admin approval). */
+const NO_LINK_NOTE =
+  "Facebook created the post but returned no link (it may be waiting for admin approval)."
 
 /** EAAB token for graph.facebook.com, cached for the page session. */
 let cachedAdsAccessToken = ""
@@ -491,34 +504,30 @@ async function postVideoToGroup(
     try {
       data = parseGraphqlResponse(rawText)
     } catch {
-      lastError = "Could not parse the response"
-      continue
+      // no / unreadable answer: the post may exist, never post it again
+      throw new Error(AMBIGUOUS_WRITE_ERROR)
     }
 
-    const topErrors =
-      (data?.errors as Array<{ code?: number }> | undefined) ?? []
-    if (topErrors.some((e) => e.code === 1357004)) {
-      lastError =
-        "Facebook session error (1357004) — reload the page and try again"
-      continue
-    }
-
-    const critErrs = topErrors.filter(
-      (e: Record<string, unknown>) =>
-        e.severity === "ERROR" || e.severity === "CRITICAL"
-    )
-    if (critErrs.length) {
-      lastError = String(
-        (critErrs[0] as Record<string, unknown>).message ?? lastError
-      )
-      continue
-    }
-
+    // story_create present = the post exists, even next to non-fatal errors:
+    // only a response without it may try the next strategy
     const sc = (data?.data as Record<string, unknown>)?.story_create as
       | Record<string, unknown>
       | undefined
     if (!sc) {
-      lastError = "Did not receive a successful response from Facebook"
+      const topErrors =
+        (data?.errors as Array<{ code?: number }> | undefined) ?? []
+      if (topErrors.some((e) => e.code === 1357004)) {
+        lastError =
+          "Facebook session error (1357004) — reload the page and try again"
+        continue
+      }
+      const critErrs = topErrors.filter(
+        (e: Record<string, unknown>) =>
+          e.severity === "ERROR" || e.severity === "CRITICAL"
+      )
+      lastError = critErrs.length
+        ? String((critErrs[0] as Record<string, unknown>).message ?? lastError)
+        : "Did not receive a successful response from Facebook"
       continue
     }
 
@@ -537,6 +546,21 @@ async function postVideoToGroup(
   }
 
   throw new Error(lastError)
+}
+
+/** `story_create` came back without a usable link: the post exists, report it. */
+function storyCreatedWithoutLink(
+  sc: Record<string, unknown>,
+  groupId: string
+): PostToGroupResult {
+  const storyId = String(sc.story_id ?? sc.post_id ?? "")
+  return {
+    success: true,
+    postUrl: /^\d+$/.test(storyId)
+      ? `https://www.facebook.com/groups/${groupId}/permalink/${storyId}/`
+      : `https://www.facebook.com/groups/${groupId}/`,
+    note: NO_LINK_NOTE
+  }
 }
 
 // ─── postToGroup ───────────────────────────────────────────────────────────────
@@ -630,32 +654,31 @@ export async function postToGroup(
       __crn: "comet.fbweb.CometGroupDiscussionRoute"
     })
 
-    let rawText: string
-    try {
-      const res = await request("https://www.facebook.com/api/graphql/", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
-        },
-        credentials: "include",
-        body: fd.toString()
-      })
-      rawText = res?.data?.body ?? ""
-    } catch {
-      if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 1200))
-        continue
-      }
-      throw new Error("Connection error while posting")
-    }
+    const res = await request("https://www.facebook.com/api/graphql/", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8"
+      },
+      credentials: "include",
+      body: fd.toString()
+    })
+    const rawText = res?.data?.body ?? ""
 
     let data: Record<string, unknown>
     try {
       data = parseGraphqlResponse(rawText)
     } catch {
-      lastError = "Could not parse the response"
-      continue
+      // no / unreadable answer: the post may exist, never post it again
+      throw new Error(AMBIGUOUS_WRITE_ERROR)
     }
+
+    const sc = (data?.data as Record<string, unknown>)?.story_create as
+      | Record<string, unknown>
+      | undefined
+    const postUrl = extractPostUrl(data, groupId)
+    if (postUrl) return { success: true, postUrl, note: "" }
+    // created without a link (pending admin approval…): success, never retry
+    if (sc) return storyCreatedWithoutLink(sc, groupId)
 
     const topErrors =
       (data?.errors as Array<{ code?: number }> | undefined) ?? []
@@ -663,9 +686,6 @@ export async function postToGroup(
       lastError = "No permission to post in this group (error 1357004)"
       continue
     }
-
-    const postUrl = extractPostUrl(data, groupId)
-    if (postUrl) return { success: true, postUrl, note: "" }
 
     const critErrs = topErrors.filter(
       (e: Record<string, unknown>) =>
@@ -678,14 +698,7 @@ export async function postToGroup(
       continue
     }
 
-    const sc = (data?.data as Record<string, unknown>)?.story_create
-    if (!sc) {
-      lastError = "Did not receive a successful response from Facebook"
-      continue
-    }
-
-    lastError = "Facebook did not return a post link"
-    continue
+    lastError = "Did not receive a successful response from Facebook"
   }
 
   throw new Error(lastError)
@@ -806,26 +819,7 @@ function ufiFeedbackSuffixes(postId: string, groupId: string): string[] {
 }
 
 function parseAllDataObjects(text: string): Record<string, unknown>[] {
-  let cleaned = text
-  if (cleaned.startsWith("for (;;);")) cleaned = cleaned.substring(9)
-  try {
-    const single = JSON.parse(cleaned)
-    if (single && typeof single === "object")
-      return [single as Record<string, unknown>]
-  } catch {
-    /* multi-line */
-  }
-  const results: Record<string, unknown>[] = []
-  for (const line of cleaned.split("\n")) {
-    const t = line.trim()
-    if (!t || !t.startsWith("{")) continue
-    try {
-      results.push(JSON.parse(t))
-    } catch {
-      /* skip */
-    }
-  }
-  return results
+  return parseFbJsonLines(text)
 }
 
 function hasCommentCreate(val: unknown, depth = 0): boolean {
@@ -842,6 +836,42 @@ function hasCommentCreate(val: unknown, depth = 0): boolean {
   return false
 }
 
+/**
+ * Why `commentOnPost` failed:
+ * - `rejected`: Facebook answered and refused (nothing was created), safe to
+ *   retry, e.g. without the image;
+ * - `attachment_rejected`: same, and the refusal points at the image;
+ * - `no_response`: no / unreadable answer, the comment MAY exist: do not retry;
+ * - `invalid_input`: missing post id / session, nothing was sent.
+ */
+export type CommentErrorCode =
+  | "rejected"
+  | "attachment_rejected"
+  | "no_response"
+  | "invalid_input"
+
+export class CommentOnPostError extends Error {
+  readonly code: CommentErrorCode
+  constructor(code: CommentErrorCode, message: string) {
+    super(message)
+    this.name = "CommentOnPostError"
+    this.code = code
+  }
+}
+
+/**
+ * True when a failed comment is known not to exist, so retrying (e.g.
+ * without the image) cannot post it twice. Unknown errors count as unsafe.
+ */
+export function isCommentRetrySafe(e: unknown): boolean {
+  return (
+    e instanceof CommentOnPostError &&
+    (e.code === "rejected" || e.code === "attachment_rejected")
+  )
+}
+
+const ATTACHMENT_ERROR_RE = /photo|image|media|attachment|upload|ảnh|hình/i
+
 export async function commentOnPost(
   postId: string,
   groupId: string,
@@ -852,14 +882,17 @@ export async function commentOnPost(
   if (!text.trim()) return
 
   const rawId = String(postId).trim()
-  if (!rawId) throw new Error("Missing postId")
+  if (!rawId) throw new CommentOnPostError("invalid_input", "Missing postId")
   const gid = String(groupId ?? "").trim()
   const pid = String(pageId ?? "").trim() // page graph ID if commenting as a Fanpage
   const isPage = !!pid
 
   const { uid, fbDtsg: dtsg, lsd, siteData } = await getSessionTokens()
   if (!dtsg || !uid)
-    throw new Error("Not logged in to Facebook (missing fb_dtsg/uid)")
+    throw new CommentOnPostError(
+      "invalid_input",
+      "Not logged in to Facebook (missing fb_dtsg/uid)"
+    )
 
   // Page: av=pageId, __user=profileUid; Profile: av=uid, __user=uid
   const av = isPage ? pid : uid
@@ -867,7 +900,8 @@ export async function commentOnPost(
   const actorId = isPage ? pid : uid
 
   const suffixes = ufiFeedbackSuffixes(rawId, gid)
-  if (!suffixes.length) throw new Error("Missing postId")
+  if (!suffixes.length)
+    throw new CommentOnPostError("invalid_input", "Missing postId")
 
   const attachments = photoId ? [{ media: { id: photoId } }] : []
   const jazoest = generateJazoest(dtsg)
@@ -949,12 +983,18 @@ export async function commentOnPost(
       ...(isPage ? { iUser: pid } : {})
     })
     const rawText: string = raw?.data?.body ?? ""
-    if (!rawText) {
-      lastMsg = "Did not receive a response"
-      continue
-    }
-
     const allObjs = parseAllDataObjects(rawText)
+    // no / unreadable answer: the comment may exist, so stop here instead of
+    // trying the next feedback id (which could comment twice)
+    if (!allObjs.length)
+      throw new CommentOnPostError(
+        "no_response",
+        "Did not receive a response from Facebook; the comment may have been posted"
+      )
+
+    // Check for a successful comment_create (before errors: a created comment
+    // next to a non-fatal error must not be retried with another feedback id)
+    if (allObjs.some((o) => hasCommentCreate(o))) return
 
     // Check for a CRITICAL error
     let critMsg = ""
@@ -975,11 +1015,14 @@ export async function commentOnPost(
       continue
     }
 
-    // Check for a successful comment_create
-    if (allObjs.some((o) => hasCommentCreate(o))) return
   }
 
-  throw new Error(lastMsg)
+  throw new CommentOnPostError(
+    photoId && ATTACHMENT_ERROR_RE.test(lastMsg)
+      ? "attachment_rejected"
+      : "rejected",
+    lastMsg
+  )
 }
 
 // ─── uploadImages ──────────────────────────────────────────────────────────────
@@ -1036,17 +1079,15 @@ export async function uploadImages(
       })
       if (!res.ok || !res.data?.body) continue
       const text = res.data.body
-      const cleaned = text.startsWith("for (;;);") ? text.substring(9) : text
-      try {
-        const parsed = JSON.parse(cleaned)
-        const id = parsed?.payload?.photoID ?? parsed?.payload?.photoId
-        if (id) {
-          photoIds.push(String(id))
-          continue
-        }
-      } catch {
-        /* regex fallback */
+      const payload = parseJsonResponse(text).payload as
+        | Record<string, unknown>
+        | undefined
+      const id = payload?.photoID ?? payload?.photoId
+      if (id) {
+        photoIds.push(String(id))
+        continue
       }
+      // regex fallback
       const m = text.match(/"photo[Ii][Dd]"\s*:\s*"(\d+)"/)
       if (m) photoIds.push(m[1])
     } catch {
@@ -1734,7 +1775,7 @@ export async function postShareLinkToGroup(params: {
       rawText = res?.data?.body ?? ""
     } catch {
       if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 1200))
+        await delay(1200)
         continue
       }
       throw new Error("Connection error while posting the link")
@@ -1744,8 +1785,8 @@ export async function postShareLinkToGroup(params: {
     try {
       data = parseGraphqlResponse(rawText)
     } catch {
-      lastError = "Could not parse the response"
-      continue
+      // no / unreadable answer: the post may exist, never post it again
+      throw new Error(AMBIGUOUS_WRITE_ERROR)
     }
 
     const topErrors =
@@ -1760,17 +1801,15 @@ export async function postShareLinkToGroup(params: {
     const postUrl = extractPostUrl(data, groupId)
     if (postUrl) return { success: true, postUrl, note: "" }
 
-    const critErrs = topErrors.filter(
-      (e) => e.severity === "ERROR" || e.severity === "CRITICAL"
-    )
-    if (critErrs.length) {
-      lastError = critErrs[0].message ?? lastError
-      continue
-    }
-
+    // story_create present = the post exists: success even next to errors
     const sc = (data?.data as Record<string, unknown> | undefined)?.story_create
     if (!sc) {
-      lastError = "Facebook did not return story_create"
+      const critErrs = topErrors.filter(
+        (e) => e.severity === "ERROR" || e.severity === "CRITICAL"
+      )
+      lastError = critErrs.length
+        ? (critErrs[0].message ?? lastError)
+        : "Facebook did not return story_create"
       continue
     }
 
@@ -1985,7 +2024,7 @@ export async function postShareLinkToTimeline(params: {
       rawText = res?.data?.body ?? ""
     } catch {
       if (attempt === 0) {
-        await new Promise((r) => setTimeout(r, 1200))
+        await delay(1200)
         continue
       }
       throw new Error("Connection error while posting the link to the timeline")
@@ -1995,8 +2034,8 @@ export async function postShareLinkToTimeline(params: {
     try {
       data = parseGraphqlResponse(rawText)
     } catch {
-      lastError = "Could not parse the response"
-      continue
+      // no / unreadable answer: the post may exist, never post it again
+      throw new Error(AMBIGUOUS_WRITE_ERROR)
     }
 
     const topErrors =
@@ -2011,17 +2050,15 @@ export async function postShareLinkToTimeline(params: {
     const postUrl = extractPostUrl(data, uid)
     if (postUrl) return { success: true, postUrl, note: "" }
 
-    const critErrs = topErrors.filter(
-      (e) => e.severity === "ERROR" || e.severity === "CRITICAL"
-    )
-    if (critErrs.length) {
-      lastError = critErrs[0].message ?? lastError
-      continue
-    }
-
+    // story_create present = the post exists: success even next to errors
     const sc = (data?.data as Record<string, unknown> | undefined)?.story_create
     if (!sc) {
-      lastError = "Facebook did not return story_create"
+      const critErrs = topErrors.filter(
+        (e) => e.severity === "ERROR" || e.severity === "CRITICAL"
+      )
+      lastError = critErrs.length
+        ? (critErrs[0].message ?? lastError)
+        : "Facebook did not return story_create"
       continue
     }
 
@@ -2736,23 +2773,7 @@ export async function searchPostsPage(
 
     const rawText = res?.data?.body ?? ""
     // Parse theo pattern chunks[0]/chunks[1] (same as use-posts.ts)
-    let chunks: Record<string, unknown>[] = []
-    try {
-      const cleaned = rawText.replace(/for\s*\(;;\);/, "").trim()
-      if (cleaned.startsWith("[")) {
-        chunks = JSON.parse(cleaned) as Record<string, unknown>[]
-      } else {
-        chunks = cleaned
-          .split("\n")
-          .map((l) => l.trim())
-          .filter(Boolean)
-          .map((l) => JSON.parse(l) as Record<string, unknown>)
-      }
-    } catch {
-      /* fallback to parseGraphqlChunks */
-    }
-
-    if (!chunks.length) chunks = parseGraphqlChunks(rawText)
+    const chunks = parseGraphqlChunks(rawText)
 
     const posts: CkSearchPost[] = []
     let nextCursor: string | null = null

@@ -143,12 +143,6 @@ export function PostConfigForm({ allGroups }: Props) {
                 onChange={s.setAnonymous}
                 label={t("campaign_manager_post_anonymously")}
               />
-              <Checkbox
-                size="sm"
-                checked={s.skipFailed}
-                onChange={s.setSkipFailed}
-                label={t("campaign_manager_skip_failed_groups")}
-              />
             </div>
           </div>
         )}

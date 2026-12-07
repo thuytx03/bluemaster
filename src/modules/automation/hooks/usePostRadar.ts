@@ -16,8 +16,18 @@ import type {
   RadarTargetGroup,
   RadarTypeFilter
 } from "src/modules/automation/types/post-radar.types"
+import {
+  DEFAULT_MAX_CONSECUTIVE_FAILS,
+  isBlockedMessage
+} from "src/modules/automation/utils/fb-errors.util"
+import { waitWithCountdown } from "src/utils/run-control.util"
 
 const EMPTY_PROGRESS: RadarProgress = { done: 0, fail: 0, total: 0, current: 0 }
+
+/** Run controller of one job; a new run / reset gets a new token so a stopped loop can never resume. */
+interface RunToken {
+  aborted: boolean
+}
 
 /** Rows of `allPosts` matching `filter`, keeping their index in `allPosts`. */
 export function filterRadarPosts(
@@ -51,16 +61,11 @@ export const usePostRadar = () => {
   const [results, setResults] = useState<RadarResult[]>([])
   const [progress, setProgress] = useState<RadarProgress>(EMPTY_PROGRESS)
 
-  const abortRef = useRef(false)
+  const runRef = useRef<RunToken>({ aborted: true })
   const logIdRef = useRef(0)
 
   // Leaving the tool stops a running job instead of posting in the background
-  useEffect(
-    () => () => {
-      abortRef.current = true
-    },
-    []
-  )
+  useEffect(() => () => void (runRef.current.aborted = true), [])
 
   // ─── log helpers ──────────────────────────────────────────────────────────
 
@@ -147,43 +152,22 @@ export const usePostRadar = () => {
 
   // ─── delay with countdown ─────────────────────────────────────────────────
 
+  /** Waits `delayMs` with a countdown log row (deadline based, see waitWithCountdown); false when stopped. */
   const delayWithCountdown = useCallback(
-    async (delayMs: number) => {
-      if (delayMs < 2000) {
-        await new Promise<void>((r) => setTimeout(r, delayMs))
-        return
-      }
-      let remaining = Math.ceil(delayMs / 1000)
+    async (delayMs: number, token: RunToken) => {
+      const signals = { isAborted: () => token.aborted, isPaused: () => false }
+      if (delayMs < 2000) return waitWithCountdown(delayMs, signals)
+      const live = () => runRef.current === token
       const rowId = addLog(
-        t("post_radar_log_countdown", { seconds: remaining }),
+        t("post_radar_log_countdown", { seconds: Math.ceil(delayMs / 1000) }),
         "countdown"
       )
-
-      await new Promise<void>((resolve) => {
-        let done = false
-        const finish = () => {
-          if (done) return
-          done = true
-          clearInterval(tickId)
-          clearInterval(abortCheck)
-          clearTimeout(mainId)
-          removeLog(rowId)
-          resolve()
-        }
-        const tickId = setInterval(() => {
-          remaining--
-          if (remaining >= 0)
-            updateLog(
-              rowId,
-              t("post_radar_log_countdown", { seconds: remaining })
-            )
-          if (remaining <= 0) finish()
-        }, 1000)
-        const mainId = setTimeout(finish, delayMs)
-        const abortCheck = setInterval(() => {
-          if (abortRef.current) finish()
-        }, 400)
+      const cont = await waitWithCountdown(delayMs, signals, (left) => {
+        if (live() && left !== null)
+          updateLog(rowId, t("post_radar_log_countdown", { seconds: left }))
       })
+      removeLog(rowId)
+      return cont
     },
     [addLog, updateLog, removeLog, t]
   )
@@ -199,19 +183,32 @@ export const usePostRadar = () => {
         delayMax,
         isAnonymous,
         postMode,
-        cloneCaption
+        cloneCaption,
+        stopAfterErrors = DEFAULT_MAX_CONSECUTIVE_FAILS
       }: RadarRunOptions
     ) => {
       if (!selectedPosts.length || !targetGroups.length) return
 
+      runRef.current.aborted = true
+      const token: RunToken = { aborted: false }
+      runRef.current = token
+      /** false once reset / a newer run replaced this run: it must not write into their UI */
+      const live = () => runRef.current === token
+      const log: typeof addLog = (...args) => (live() ? addLog(...args) : -1)
+      const report = (p: RadarProgress) => {
+        if (live()) setProgress(p)
+      }
+      const addResult = (r: RadarResult) => {
+        if (live()) setResults((prev) => [...prev, r])
+      }
+
       const total = selectedPosts.length * targetGroups.length
       setState("running")
-      abortRef.current = false
       setLogs([])
       setResults([])
       setProgress({ done: 0, fail: 0, total, current: 0 })
 
-      addLog(
+      log(
         t("post_radar_log_start", {
           posts: selectedPosts.length,
           groups: targetGroups.length,
@@ -225,20 +222,26 @@ export const usePostRadar = () => {
       let doneCount = 0
       let failCount = 0
       let current = 0
+      let consecutiveFails = 0
+      /** Why the run ended early: account blocked / too many failures */
+      let haltMsg = ""
 
-      for (const post of selectedPosts) {
+      outer: for (const post of selectedPosts) {
         for (const group of targetGroups) {
-          if (abortRef.current) {
-            addLog(t("post_radar_log_stopped_by_user"), "error")
-            setProgress({ done: doneCount, fail: failCount, total, current })
+          if (token.aborted) {
+            if (!live()) return
+            log(t("post_radar_log_stopped_by_user"), "error")
+            report({ done: doneCount, fail: failCount, total, current })
+            token.aborted = true
             setState("done")
             return
           }
 
           current++
           const order = current
-          setProgress({ done: doneCount, fail: failCount, total, current })
-          addLog(
+          let failNote: string | undefined
+          report({ done: doneCount, fail: failCount, total, current })
+          log(
             t("post_radar_log_posting", {
               postId: post.postId,
               groupName: group.groupName
@@ -261,47 +264,44 @@ export const usePostRadar = () => {
                 : res.note
             if (res.success) {
               doneCount++
-              addLog(
+              consecutiveFails = 0
+              log(
                 t("post_radar_log_success", {
                   id: res.postUrl.match(/permalink\/(\d+)/)?.[1] || res.postUrl
                 }),
                 "success",
                 res.postUrl
               )
-              setResults((prev) => [
-                ...prev,
-                {
-                  order,
-                  postId: post.postId,
-                  postUrl: res.postUrl,
-                  groupName: group.groupName,
-                  status: "ok",
-                  note
-                }
-              ])
+              addResult({
+                order,
+                postId: post.postId,
+                postUrl: res.postUrl,
+                groupName: group.groupName,
+                status: "ok",
+                note
+              })
             } else {
               failCount++
-              addLog(
+              failNote = note || ""
+              log(
                 t("post_radar_log_failed", {
                   reason: note || t("post_radar_log_unknown_error")
                 }),
                 "error"
               )
-              setResults((prev) => [
-                ...prev,
-                {
-                  order,
-                  postId: post.postId,
-                  postUrl: post.permalink,
-                  groupName: group.groupName,
-                  status: "fail",
-                  note
-                }
-              ])
+              addResult({
+                order,
+                postId: post.postId,
+                postUrl: post.permalink,
+                groupName: group.groupName,
+                status: "fail",
+                note
+              })
             }
           } catch (e) {
             failCount++
-            addLog(
+            failNote = e instanceof Error ? e.message : ""
+            log(
               t("post_radar_log_error", {
                 message:
                   e instanceof Error
@@ -310,45 +310,67 @@ export const usePostRadar = () => {
               }),
               "error"
             )
-            setResults((prev) => [
-              ...prev,
-              {
-                order,
-                postId: post.postId,
-                postUrl: post.permalink,
-                groupName: group.groupName,
-                status: "fail",
-                note: e instanceof Error ? e.message : undefined
-              }
-            ])
+            addResult({
+              order,
+              postId: post.postId,
+              postUrl: post.permalink,
+              groupName: group.groupName,
+              status: "fail",
+              note: e instanceof Error ? e.message : undefined
+            })
           }
 
-          setProgress({ done: doneCount, fail: failCount, total, current })
+          report({ done: doneCount, fail: failCount, total, current })
 
-          if (current < total && !abortRef.current) {
+          // Facebook limits / blocks the account, or too many failures in a row: stop the job
+          if (failNote !== undefined) {
+            consecutiveFails++
+            if (isBlockedMessage(failNote)) {
+              haltMsg = t("post_radar_log_stopped_blocked")
+              break outer
+            }
+            if (stopAfterErrors > 0 && consecutiveFails >= stopAfterErrors) {
+              haltMsg = t("post_radar_log_stopped_consecutive_errors", { count: consecutiveFails })
+              break outer
+            }
+          }
+
+          if (current < total && !token.aborted) {
             const lo = Math.min(delayMin, delayMax)
             const hi = Math.max(delayMin, delayMax)
             const delayMs = (lo + Math.random() * (hi - lo)) * 1000
-            await delayWithCountdown(delayMs)
+            await delayWithCountdown(delayMs, token)
           }
         }
       }
 
-      addLog(
-        t("post_radar_log_complete", { done: doneCount, total }),
-        doneCount === total ? "success" : "info"
-      )
-      setProgress({ done: doneCount, fail: failCount, total, current: total })
+      if (!live()) return
+      // finished: a later Stop has nothing to wait for
+      token.aborted = true
+      if (haltMsg) {
+        log(haltMsg, "error")
+        setProgress({ done: doneCount, fail: failCount, total, current })
+      } else {
+        log(
+          t("post_radar_log_complete", { done: doneCount, total }),
+          doneCount === total ? "success" : "info"
+        )
+        setProgress({ done: doneCount, fail: failCount, total, current: total })
+      }
       setState("done")
     },
     [addLog, delayWithCountdown, t]
   )
 
+  /** The job finishes the post in flight, then state becomes "done" */
   const stop = useCallback(() => {
-    abortRef.current = true
+    runRef.current.aborted = true
   }, [])
 
   const reset = useCallback(() => {
+    runRef.current.aborted = true
+    // detach the old run: whatever it still finishes no longer reaches this screen
+    runRef.current = { aborted: true }
     setState("idle")
     setScanStatus("")
     setPosts([])
@@ -357,7 +379,6 @@ export const usePostRadar = () => {
     setLogs([])
     setResults([])
     setProgress(EMPTY_PROGRESS)
-    abortRef.current = false
   }, [])
 
   /** Appends imported posts, skipping ids already in the list. */

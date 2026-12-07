@@ -3,7 +3,9 @@ import { rules } from "src/constants/rules.constants"
 import facebookService from "src/modules/facebook/services/facebook.service"
 import {
   bgFetch,
-  handleFbRelayMessage
+  handleFbRelayMessage,
+  isAllowedRelayUrl,
+  isFacebookCookieFilter
 } from "src/modules/facebook/services/fb-relay-background.service"
 import {
   clearCampaign,
@@ -35,30 +37,57 @@ import {
   downloadForbiddenMediaWithChromeApi
 } from "src/utils/download-core.util"
 
+const IS_DEV = process.env.NODE_ENV === "development"
+
+/** Only the public profile fields ever leave the extension: no cookies, no fb_dtsg. */
+const getPublicFbUserInfo = async () => {
+  const { id, name, avatar } = await facebookService.getFacebookAccountData()
+  return { id, name, avatar }
+}
+
+const fallbackFbUserInfo = (cUser?: string) => ({
+  id: cUser ?? "",
+  name: "Tài khoản cá nhân",
+  avatar: cUser
+    ? `https://graph.facebook.com/${encodeURIComponent(cUser)}/picture?type=normal`
+    : ""
+})
+
+const isLocalDevOrigin = (sender: chrome.runtime.MessageSender) => {
+  try {
+    const { protocol, hostname } = new URL(sender.origin ?? sender.url ?? "")
+    return (
+      protocol === "http:" &&
+      (hostname === "localhost" || hostname === "127.0.0.1")
+    )
+  } catch {
+    return false
+  }
+}
+
+/**
+ * External bridge for the author's local web app. Production builds answer
+ * `ping` only; in development the localhost origin is checked and only the
+ * Facebook-scoped relays are available (see handleFbRelayMessage).
+ */
 chrome.runtime.onMessageExternal.addListener(
-  (request, _sender, sendResponse) => {
-    if (request.action === "ping") {
+  (request, sender, sendResponse) => {
+    if (request?.action === "ping") {
       sendResponse({ pong: true })
       return
     }
+    if (!IS_DEV || !isLocalDevOrigin(sender)) return
 
     const relayed = handleFbRelayMessage(request, sendResponse, true)
     if (relayed) return relayed
 
     if (request.action === "GET_FB_USER_INFO") {
-      facebookService
-        .getFacebookAccountData()
+      getPublicFbUserInfo()
         .then((data) => sendResponse({ success: true, data }))
         .catch(() =>
           sendResponse({
             success: false,
-            data: {
-              id: request.payload?.c_user ?? "",
-              name: "Tài khoản cá nhân",
-              avatar: request.payload?.c_user
-                ? `https://graph.facebook.com/${request.payload.c_user}/picture?type=normal`
-                : ""
-            }
+            data: fallbackFbUserInfo(request.payload?.c_user)
           })
         )
       return true
@@ -73,9 +102,11 @@ chrome.action.onClicked.addListener(() => {
 })
 
 chrome.runtime.onInstalled.addListener(async () => {
+  // Replace every previously registered rule (older builds used other ids / conditions)
+  const existing = await chrome.declarativeNetRequest.getDynamicRules()
   await chrome.declarativeNetRequest.updateDynamicRules({
-    removeRuleIds: [1, 10, 11, 12, 13, 14, 15, 16],
-    addRules: rules as any
+    removeRuleIds: existing.map((r) => r.id),
+    addRules: rules
   })
   // Allow content scripts to access session storage
   try {
@@ -125,7 +156,41 @@ chrome.runtime.onStartup.addListener(() => {
 // The worker may also be restarted without a browser start
 resumeCampaignAfterRestart().catch((e) => console.error("campaign resume:", e))
 
+const isExtensionPage = (sender: chrome.runtime.MessageSender) =>
+  !sender.tab && !!sender.url?.startsWith(`chrome-extension://${chrome.runtime.id}/`)
+
+/**
+ * Cookie import / export tool: it legitimately needs cookies of arbitrary
+ * sites, so the unrestricted cookie calls are kept, but only for an extension
+ * page or a content script in the top frame of www.facebook.com (where the
+ * sidebar hosting the tool lives). Every other sender is limited to
+ * facebook.com / messenger.com cookies.
+ */
+const canUseAnyCookie = (sender: chrome.runtime.MessageSender) => {
+  if (isExtensionPage(sender)) return true
+  if (sender.frameId !== 0 || !sender.url) return false
+  try {
+    return new URL(sender.url).origin === "https://www.facebook.com"
+  } catch {
+    return false
+  }
+}
+
+/** `{ url }` when given, else `{ domain }`; `null` when neither (never getAll({})) */
+const toCookieFilter = (message: {
+  url?: unknown
+  domain?: unknown
+}): chrome.cookies.GetAllDetails | null => {
+  if (typeof message.url === "string" && message.url) return { url: message.url }
+  if (typeof message.domain === "string" && message.domain)
+    return { domain: message.domain }
+  return null
+}
+
 chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
+  // Only Bluemaster's own content scripts and pages
+  if (sender.id !== chrome.runtime.id || !message) return
+
   const relayed = handleFbRelayMessage(message, sendResponse)
   if (relayed) return relayed
 
@@ -201,17 +266,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.action === "GET_FB_USER_INFO") {
-    facebookService
-      .getFacebookAccountData()
-      .then((data) => sendResponse({ success: true, data: data }))
+    getPublicFbUserInfo()
+      .then((data) => sendResponse({ success: true, data }))
       .catch(() =>
         sendResponse({
           success: false,
-          data: {
-            id: message.payload?.c_user,
-            name: "Tài khoản cá nhân",
-            avatar: `https://graph.facebook.com/${message.payload?.c_user}/picture?type=normal`
-          }
+          data: fallbackFbUserInfo(message.payload?.c_user)
         })
       )
     return true
@@ -243,7 +303,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.action === "INBOX_FETCH_IMAGE_BASE64") {
     const url: string = message.url
-    if (!url?.startsWith("http")) {
+    if (!isAllowedRelayUrl(url)) {
       sendResponse({ success: false, message: "Invalid URL" })
       return true
     }
@@ -281,7 +341,7 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.action === "FB_DTSG") {
-    const profileUrl = `https://www.facebook.com/profile.php?id=${message.c_user}`
+    const profileUrl = `https://www.facebook.com/profile.php?id=${encodeURIComponent(String(message.c_user ?? ""))}`
     fetch(profileUrl)
       .then((response) => response.text())
       .then((pageContent) => {
@@ -303,7 +363,12 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === ERemoteMessageType.GET_COOKIES) {
-    chrome.cookies.getAll({ domain: message.domain }, (cookies) => {
+    const filter = toCookieFilter(message)
+    if (!filter || !isFacebookCookieFilter(filter)) {
+      sendResponse(null)
+      return true
+    }
+    chrome.cookies.getAll(filter, (cookies) => {
       if (cookies && cookies.length > 0) {
         const cookieList = cookies
           .map((cookie) => `${cookie.name}=${cookie.value}`)
@@ -317,6 +382,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === ERemoteMessageType.GET_COOKIE) {
+    if (!isFacebookCookieFilter({ url: message.url })) {
+      sendResponse(null)
+      return true
+    }
     chrome.cookies.get({ url: message.url, name: message.name }, (cookie) => {
       if (cookie) {
         sendResponse(decodeURIComponent(cookie.value))
@@ -328,6 +397,13 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === ERemoteMessageType.SET_COOKIE) {
+    const target = message.details
+      ? { url: message.details.url, domain: message.details.domain }
+      : { url: message.url }
+    if (!canUseAnyCookie(sender) && !isFacebookCookieFilter(target)) {
+      sendResponse(null)
+      return true
+    }
     if (message.details) {
       chrome.cookies.set(message.details, (cookie) => {
         sendResponse(cookie)
@@ -354,6 +430,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === ERemoteMessageType.REMOVE_COOKIE) {
+    if (!isFacebookCookieFilter({ url: message.url })) {
+      sendResponse(null)
+      return true
+    }
     chrome.cookies.remove(
       { url: message.url, name: message.name },
       (details) => {
@@ -373,6 +453,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === ERemoteMessageType.DOWNLOAD_FORBIDDEN_MEDIA) {
+    if (!isAllowedRelayUrl(message.mediaUrl)) {
+      sendResponse({ error: "URL not allowed" })
+      return true
+    }
     downloadForbiddenMediaWithChromeApi(
       message.mediaUrl,
       message.filename,
@@ -407,13 +491,14 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
   }
 
   if (message.type === ERemoteMessageType.GET_COOKIES_LIST) {
-    const filter: chrome.cookies.GetAllDetails = {}
-    if (message.url) {
-      filter.url = message.url
-    } else if (message.domain) {
-      filter.domain = message.domain
+    const filter = toCookieFilter(message)
+    if (
+      !filter ||
+      (!canUseAnyCookie(sender) && !isFacebookCookieFilter(filter))
+    ) {
+      sendResponse([])
+      return true
     }
-
     chrome.cookies.getAll(filter, (cookies) => {
       sendResponse(cookies || [])
     })
@@ -432,6 +517,10 @@ chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
 
   if (message.type === ERemoteMessageType.BACKGROUND_FETCH) {
     const { url, options } = message
+    if (!isAllowedRelayUrl(url)) {
+      sendResponse({ error: "URL not allowed" })
+      return true
+    }
     fetch(url, {
       ...options,
       credentials: "include" // Đảm bảo gửi kèm cookies của trình duyệt

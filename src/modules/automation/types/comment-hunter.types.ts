@@ -56,4 +56,6 @@ export interface CkRunOptions {
   doReact: boolean
   delayMin: number
   delayMax: number
+  /** Stop after this many failures in a row (0 = never; omitted = DEFAULT_MAX_CONSECUTIVE_FAILS) */
+  stopAfterErrors?: number
 }

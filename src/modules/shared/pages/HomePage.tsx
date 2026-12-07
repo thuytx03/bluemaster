@@ -29,7 +29,13 @@ const HomePage = () => {
   const [page, setPage] = useState({ title: document.title, url: location.href })
 
   useEffect(() => {
-    const sync = () => setPage({ title: document.title, url: location.href })
+    // only re-render when the tab's title / url actually changed
+    const sync = () =>
+      setPage((prev) =>
+        prev.title === document.title && prev.url === location.href
+          ? prev
+          : { title: document.title, url: location.href }
+      )
     const obs = new MutationObserver(sync)
     const titleEl = document.querySelector("title")
     if (titleEl) obs.observe(titleEl, { childList: true })
@@ -45,8 +51,17 @@ const HomePage = () => {
       setAuthing(true)
       await authenticate(ESocialProvider.FACEBOOK)
     } catch (error) {
-      await logout(ESocialProvider.FACEBOOK)
-      showErrorToast((error as Error).message)
+      // a network blip must not sign the user out: only drop the saved account
+      // when Facebook is no longer logged in as that account
+      const sessionUid = document.cookie.match(/(?:^|;\s*)c_user=(\d+)/)?.[1]
+      if (fb && sessionUid === fb.id) {
+        showErrorToast(t("home_verify_failed_transient"), {
+          description: (error as Error).message
+        })
+      } else {
+        await logout(ESocialProvider.FACEBOOK)
+        showErrorToast((error as Error).message)
+      }
     } finally {
       setAuthing(false)
     }

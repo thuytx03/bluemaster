@@ -2,12 +2,15 @@ import { useCallback, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
-import { fetchMessageThreads, fetchThreadMessages } from "src/modules/content/services/download-messages.service"
+import {
+  fetchMessageThreads,
+  fetchThreadMessagesChecked,
+  type ThreadMessagesResult
+} from "src/modules/content/services/download-messages.service"
 import type {
   DownloadMessagesState,
   FetchThreadMessagesOptions,
-  MessageThread,
-  RawMessage
+  MessageThread
 } from "src/modules/content/types/download-messages.types"
 import { CACHE_TIME, getMyUid } from "src/modules/facebook/services/fb-graphql.service"
 import { getFromLocalStorageWithExpiry, saveToLocalStorageWithExpiry } from "src/utils/storage.util"
@@ -58,10 +61,10 @@ export const useDownloadMessages = () => {
   )
 
   const downloadMessages = useCallback(
-    async (options: FetchThreadMessagesOptions): Promise<RawMessage[]> => {
+    async (options: FetchThreadMessagesOptions): Promise<ThreadMessagesResult> => {
       const uid = getMyUid()
       if (!uid) throw new Error(t("download_messages_tool_error_not_logged_in"))
-      return fetchThreadMessages(uid, options)
+      return fetchThreadMessagesChecked(uid, options)
     },
     [t]
   )
