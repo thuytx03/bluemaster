@@ -31,7 +31,7 @@ const CHANGED_EVENT = "fb_delay_config_changed"
  */
 let store: Record<string, Partial<DelayConfig>> = {}
 
-const notify = (storageKey?: string, config?: DelayConfig) =>
+const notify = (storageKey?: string, config?: Partial<DelayConfig>) =>
   window.dispatchEvent(new CustomEvent(CHANGED_EVENT, { detail: storageKey ? { storageKey, config } : undefined }))
 
 /** Value left in the page's localStorage by older builds (read once, if Facebook has not wiped it yet) */
@@ -88,7 +88,8 @@ export function saveDelayConfig(
   config: Partial<DelayConfig>,
   storageKey = "bm_fb_delay_config"
 ): void {
-  const updated = { ...getDelayConfig(storageKey), ...config }
+  // merge with what is stored (not the global defaults): a partial save keeps the tool's own defaults
+  const updated: Partial<DelayConfig> = { ...(store[storageKey] ?? legacyValue(storageKey)), ...config }
   store = { ...store, [storageKey]: updated }
   notify(storageKey, updated)
   // read-merge-write so two tabs saving different tools do not overwrite each other
