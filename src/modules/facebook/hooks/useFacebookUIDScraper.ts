@@ -1,8 +1,10 @@
 import $ from "jquery"
 import { useEffect, useRef, useState } from "react"
+import { useTranslation } from "react-i18next"
 import { ExportState, FormatType, Member } from "src/modules/facebook/types/facebook.types"
 import { chromeUtils } from "src/utils/chrome.util"
 import facebookService from "src/modules/facebook/services/facebook.service"
+import { getFbDtsg, parseSafe } from "src/modules/facebook/services/fb-graphql.service"
 import { showErrorToast } from "src/utils/toast.util"
 import { EStorageKey } from "src/constants/enum"
 
@@ -18,6 +20,7 @@ const removeCacheStorage = async () => {
 }
 
 export const useFacebookUIDScraper = () => {
+  const { t } = useTranslation()
   const fileName = "danh_sach_uid_txt_" + new Date().getTime()
 
   const configRef = useRef({
@@ -66,6 +69,19 @@ export const useFacebookUIDScraper = () => {
     setState((prev) => ({ ...prev, ...updates }))
   }
 
+  /** The live fb_dtsg (verified account), else the one fetched for this run; never persisted. */
+  const currentDtsg = (): string | null =>
+    getFbDtsg() || configRef.current.fb_dtsg
+
+  /** A page could not be read: stop (resumable with Continue) and say so. */
+  const failScrape = (error?: unknown) => {
+    if (error) console.error("UID scraper:", error)
+    configRef.current.status = "stop"
+    stopSearchUid()
+    updateState({ status: "stop" })
+    showErrorToast(t("facebook_uid_scraper_parse_error"))
+  }
+
   const getIdUrl = (url: string): string => {
     const parts = url.split("/")
     for (let i = parts.length - 1; i >= 0; i--) {
@@ -103,7 +119,7 @@ export const useFacebookUIDScraper = () => {
       finishSearchUid()
       return
     }
-    checkType(configRef.current.type, configRef.current.cursorEnd)
+    index(configRef.current.type, configRef.current.cursorEnd)
   }
 
   const cleanup = () => {
@@ -188,7 +204,7 @@ export const useFacebookUIDScraper = () => {
         "l3A9gDkYIkxIlkl69W5lqJ8myhD4EiDbnSDaBlWiL9QGEjFbhti9j9kQCGjKrDT-jtd94y92ly4hGqEF2pq-h6Qp7WhGDy-dizpqRF2pFotAyU-fV4uppHUiLBG5obEWbDxbFwoqx2cBxaay8gxm3h38jzU5m3-2S8x6bwxwp8-i3i1zwFxG3e3S58bE98eU5i1Ewfmdwzw6KweC0a1w1Gq0d6w05mxw8S08ow3pE0GS0sC02tC5o0J-1MwdW0vC0dXCw13vyFGg0205w3K8y13BDgG05V8",
       __hsi: 0x660fcec73e49b800,
       __comet_req: 15,
-      fb_dtsg: configRef.current.fb_dtsg,
+      fb_dtsg: currentDtsg(),
       jazoest: 0x6417,
       lsd: "gev7cofpOqIHSoBfdhSxNR",
       fb_api_caller_class: "RelayModern",
@@ -217,45 +233,53 @@ export const useFacebookUIDScraper = () => {
           data: requestData
         })
           .done(async (response: any) => {
-            const data = JSON.parse(response)
-            if (!data?.data?.node) {
-              getUIdMembersGroup(
-                apiUrl,
-                userId,
-                groupId,
-                configRef.current.cursorEnd
-              )
-              return
-            }
-            const members = data.data.node.new_members.edges
-            configRef.current.isNextPage =
-              data.data.node.new_members.page_info.has_next_page
-            configRef.current.cursorEnd =
-              data.data.node.new_members.page_info.end_cursor
-            members.forEach((member: any) => {
+            try {
+              const data = parseSafe(response, null)
+              if (!data || typeof data !== "object") {
+                failScrape()
+                return
+              }
+              if (!data?.data?.node) {
+                getUIdMembersGroup(
+                  apiUrl,
+                  userId,
+                  groupId,
+                  configRef.current.cursorEnd
+                )
+                return
+              }
+              const members = data.data.node.new_members.edges
+              configRef.current.isNextPage =
+                data.data.node.new_members.page_info.has_next_page
+              configRef.current.cursorEnd =
+                data.data.node.new_members.page_info.end_cursor
+              members.forEach((member: any) => {
 
-              setListMemberUid({
-                id: member.node.id,
-                name: member.node.name,
-                url: member.node.url
+                setListMemberUid({
+                  id: member.node.id,
+                  name: member.node.name,
+                  url: member.node.url
+                })
               })
-            })
 
-            updateState({ count: getQuantityMember() })
+              updateState({ count: getQuantityMember() })
 
-            if (configRef.current.isNextPage) {
-              await getUIdMembersGroup(
-                apiUrl,
-                userId,
-                groupId,
-                configRef.current.cursorEnd
-              )
-            } else {
-              finishSearchUid()
+              if (configRef.current.isNextPage) {
+                await getUIdMembersGroup(
+                  apiUrl,
+                  userId,
+                  groupId,
+                  configRef.current.cursorEnd
+                )
+              } else {
+                finishSearchUid()
+              }
+            } catch (e) {
+              failScrape(e)
             }
           })
           .fail(() => {
-            stopSearchUid()
+            failScrape()
           })
       }, 1500)
       return
@@ -311,7 +335,7 @@ export const useFacebookUIDScraper = () => {
       __pc: "PHASED: ufi_home_page_pkg",
       dpr: 1,
       __comet_req: false,
-      fb_dtsg: configRef.current.fb_dtsg,
+      fb_dtsg: currentDtsg(),
       jazoest: 0x63cf,
       __ccg: "GOOD",
       __rev: 0x3c8e5ef1,
@@ -387,41 +411,45 @@ export const useFacebookUIDScraper = () => {
           url: apiUrl,
           data: requestData,
           success: async function (response: any) {
-            const data = JSON.parse(response)
-            const comments = data.data.feedback.display_comments.edges
-            configRef.current.cursorEnd =
-              data.data.feedback.display_comments.page_info.end_cursor
-            configRef.current.isNextPage =
-              data.data.feedback.display_comments.page_info.has_next_page
+            try {
+              const data = parseSafe(response, null)
+              const comments = data.data.feedback.display_comments.edges
+              configRef.current.cursorEnd =
+                data.data.feedback.display_comments.page_info.end_cursor
+              configRef.current.isNextPage =
+                data.data.feedback.display_comments.page_info.has_next_page
 
-            if (!comments || !comments.length) {
-              configRef.current.indexOption += 1
-              getUidInPost(apiUrl, postId, configRef.current.options[configRef.current.indexOption])
-              return
-            }
+              if (!comments || !comments.length) {
+                configRef.current.indexOption += 1
+                getUidInPost(apiUrl, postId, configRef.current.options[configRef.current.indexOption])
+                return
+              }
 
-            comments.forEach((comment: any) => {
-              setListMemberUid({
-                id: comment.node.author.id,
-                name: comment.node.author.name
+              comments.forEach((comment: any) => {
+                setListMemberUid({
+                  id: comment.node.author.id,
+                  name: comment.node.author.name
+                })
               })
-            })
 
-            updateState({ count: getQuantityMember() })
+              updateState({ count: getQuantityMember() })
 
-            if (configRef.current.isNextPage) {
-              await getUidCommentInPost(
-                apiUrl,
-                postId,
-                configRef.current.cursorEnd
-              )
-            } else {
-              configRef.current.indexOption += 1
-              getUidInPost(apiUrl, postId, configRef.current.options[configRef.current.indexOption])
+              if (configRef.current.isNextPage) {
+                await getUidCommentInPost(
+                  apiUrl,
+                  postId,
+                  configRef.current.cursorEnd
+                )
+              } else {
+                configRef.current.indexOption += 1
+                getUidInPost(apiUrl, postId, configRef.current.options[configRef.current.indexOption])
+              }
+            } catch (e) {
+              failScrape(e)
             }
           },
           error: function () {
-            stopSearchUid()
+            failScrape()
           }
         })
       }, 1500)
@@ -445,7 +473,7 @@ export const useFacebookUIDScraper = () => {
       __pc: "PHASED: ufi_home_page_pkg",
       dpr: 1,
       __comet_req: false,
-      fb_dtsg: configRef.current.fb_dtsg,
+      fb_dtsg: currentDtsg(),
       jazoest: 0x63cf,
       __ccg: "GOOD",
       __rev: 0x3c8e5ef1,
@@ -507,38 +535,42 @@ export const useFacebookUIDScraper = () => {
           url: apiUrl,
           data: requestData,
           success: async function (response: any) {
-            const data = JSON.parse(response)
-            const shares = data.data.node.reshares.edges
-            configRef.current.cursorEnd =
-              data.data.node.reshares.page_info.end_cursor
-            configRef.current.isNextPage =
-              data.data.node.reshares.page_info.has_next_page
+            try {
+              const data = parseSafe(response, null)
+              const shares = data.data.node.reshares.edges
+              configRef.current.cursorEnd =
+                data.data.node.reshares.page_info.end_cursor
+              configRef.current.isNextPage =
+                data.data.node.reshares.page_info.has_next_page
 
-            if (!shares || !shares.length) {
-              configRef.current.indexOption += 1
-              getUidInPost(apiUrl, postId, configRef.current.options[configRef.current.indexOption])
-              return
-            }
+              if (!shares || !shares.length) {
+                configRef.current.indexOption += 1
+                getUidInPost(apiUrl, postId, configRef.current.options[configRef.current.indexOption])
+                return
+              }
 
-            shares.forEach((share: any) => {
-              const actor = share.node.comet_sections.context_layout.story.comet_sections.title.story.actors[0]
-              setListMemberUid({ id: actor.id, name: actor.name })
-            })
-            updateState({ count: getQuantityMember() })
+              shares.forEach((share: any) => {
+                const actor = share.node.comet_sections.context_layout.story.comet_sections.title.story.actors[0]
+                setListMemberUid({ id: actor.id, name: actor.name })
+              })
+              updateState({ count: getQuantityMember() })
 
-            if (configRef.current.isNextPage) {
-              await getUidShareInPost(
-                apiUrl,
-                postId,
-                configRef.current.cursorEnd
-              )
-            } else {
-              configRef.current.indexOption += 1
-              getUidInPost(apiUrl, postId, configRef.current.options[configRef.current.indexOption])
+              if (configRef.current.isNextPage) {
+                await getUidShareInPost(
+                  apiUrl,
+                  postId,
+                  configRef.current.cursorEnd
+                )
+              } else {
+                configRef.current.indexOption += 1
+                getUidInPost(apiUrl, postId, configRef.current.options[configRef.current.indexOption])
+              }
+            } catch (e) {
+              failScrape(e)
             }
           },
           error: function () {
-            stopSearchUid()
+            failScrape()
           }
         })
       }, 1500)
@@ -562,7 +594,7 @@ export const useFacebookUIDScraper = () => {
       __pc: "PHASED: ufi_home_page_pkg",
       dpr: 1,
       __comet_req: false,
-      fb_dtsg: configRef.current.fb_dtsg,
+      fb_dtsg: currentDtsg(),
       jazoest: 0x63cf,
       __ccg: "GOOD",
       __rev: 0x3c8e5ef1,
@@ -604,37 +636,41 @@ export const useFacebookUIDScraper = () => {
           url: apiUrl,
           data: requestData,
           success: async function (response: any) {
-            const data = JSON.parse(response)
-            const reactors = data.data.node.reactors.edges
-            configRef.current.cursorEnd =
-              data.data.node.reactors.page_info.end_cursor
-            configRef.current.isNextPage =
-              data.data.node.reactors.page_info.has_next_page
+            try {
+              const data = parseSafe(response, null)
+              const reactors = data.data.node.reactors.edges
+              configRef.current.cursorEnd =
+                data.data.node.reactors.page_info.end_cursor
+              configRef.current.isNextPage =
+                data.data.node.reactors.page_info.has_next_page
 
-            if (!reactors || !reactors.length) {
-              configRef.current.indexOption += 1
-              getUidInPost(apiUrl, postId, configRef.current.options[configRef.current.indexOption])
-              return
-            }
+              if (!reactors || !reactors.length) {
+                configRef.current.indexOption += 1
+                getUidInPost(apiUrl, postId, configRef.current.options[configRef.current.indexOption])
+                return
+              }
 
-            reactors.forEach((reactor: any) => {
-              setListMemberUid({ id: reactor.node.id, name: reactor.node.name })
-            })
-            updateState({ count: getQuantityMember() })
+              reactors.forEach((reactor: any) => {
+                setListMemberUid({ id: reactor.node.id, name: reactor.node.name })
+              })
+              updateState({ count: getQuantityMember() })
 
-            if (configRef.current.isNextPage) {
-              await getUidReactorsInPost(
-                apiUrl,
-                postId,
-                configRef.current.cursorEnd
-              )
-            } else {
-              configRef.current.indexOption += 1
-              getUidInPost(apiUrl, postId, configRef.current.options[configRef.current.indexOption])
+              if (configRef.current.isNextPage) {
+                await getUidReactorsInPost(
+                  apiUrl,
+                  postId,
+                  configRef.current.cursorEnd
+                )
+              } else {
+                configRef.current.indexOption += 1
+                getUidInPost(apiUrl, postId, configRef.current.options[configRef.current.indexOption])
+              }
+            } catch (e) {
+              failScrape(e)
             }
           },
           error: function () {
-            stopSearchUid()
+            failScrape()
           }
         })
       }, 1500)
@@ -659,15 +695,18 @@ export const useFacebookUIDScraper = () => {
     }
   }
 
-  const index = async (actionType: string) => {
-    if (!configRef.current.fb_dtsg) {
+  const index = async (
+    actionType: string,
+    additionalParam: string | null = null
+  ) => {
+    if (!currentDtsg()) {
       chrome.runtime.sendMessage(
         { action: "FB_DTSG", c_user: userID },
         (response) => {
           if (response) {
+            // kept in memory only: a token must not be written to facebook.com storage
             configRef.current.fb_dtsg = response
-            window.localStorage.setItem("fb_dtsg", JSON.stringify(response))
-            checkType(actionType)
+            checkType(actionType, additionalParam)
           } else {
             console.log("Không thể lấy được token")
           }
@@ -675,7 +714,7 @@ export const useFacebookUIDScraper = () => {
       )
       return
     }
-    checkType(actionType)
+    checkType(actionType, additionalParam)
   }
 
   const checkType = async (
@@ -728,7 +767,6 @@ export const useFacebookUIDScraper = () => {
           isNextPage: configRef.current.isNextPage,
           type: configRef.current.type,
           cursorEnd: configRef.current.cursorEnd,
-          fb_dtsg: configRef.current.fb_dtsg,
           options: configRef.current.options,
           postId: configRef.current.postId
         },
@@ -760,7 +798,14 @@ export const useFacebookUIDScraper = () => {
         targetUrlRef.current = progress.url
         isRestoring.current = true
         updateState({ ...progress.state, status: "stop" })
-        configRef.current = { ...configRef.current, ...progress.config, status: "stop" }
+        // older saves carried fb_dtsg: never restore it, the live token is read per request
+        const { fb_dtsg: _staleDtsg, ...savedConfig } = progress.config ?? {}
+        configRef.current = {
+          ...configRef.current,
+          ...savedConfig,
+          fb_dtsg: null,
+          status: "stop"
+        }
         const textToRestore = progress.textAreaValue || progress.state?.arrUID?.map((u: any) => u.name ? `${u.uid}|${u.name}` : u.uid).join('\n') + '\n'
         const trySetText = () => {
           if (textAreaRef.current) {
@@ -776,6 +821,18 @@ export const useFacebookUIDScraper = () => {
     return () => { ignore = true }
     // Restore an in-progress scrape once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Stop the timeout chain on unmount (an in-flight request then schedules nothing)
+  useEffect(() => {
+    // drop the token older versions wrote to facebook.com's localStorage
+    window.localStorage.removeItem("fb_dtsg")
+    const config = configRef
+    return () => {
+      config.current.status = "stop"
+      if (config.current.timeoutId) clearTimeout(config.current.timeoutId)
+      config.current.timeoutId = null
+    }
   }, [])
 
   return {

@@ -1,5 +1,6 @@
 import { EStorageKey } from "src/constants/enum"
 import { fetchAllJoinedGroups } from "src/modules/facebook/services/fb-groups.service"
+import { getMyUid } from "src/modules/facebook/services/fb-graphql.service"
 import type {
   SyncedGroup,
   SyncedIdentity,
@@ -16,8 +17,24 @@ import { chromeUtils } from "src/utils/chrome.util"
 
 interface StoredIdentity extends Omit<SyncedIdentity, "groupCount"> {
   groups: SyncedGroup[]
+  /** Facebook account that synced this identity (the profile itself, or the Page's admin) */
+  ownerUid?: string
 }
 type Store = Record<string, StoredIdentity>
+
+/**
+ * Identities belonging to `ownerUid` (default: the verified account), so a
+ * browser shared by several Facebook accounts never mixes their groups.
+ * Entries saved before `ownerUid` existed belong to their own uid.
+ * Without any account every entry is returned (previous behaviour).
+ */
+function scoped(store: Store, ownerUid = getMyUid()): Store {
+  if (!ownerUid) return store
+  const out: Store = {}
+  for (const [uid, entry] of Object.entries(store))
+    if ((entry.ownerUid ?? entry.uid ?? uid) === ownerUid) out[uid] = entry
+  return out
+}
 
 const read = async (): Promise<Store> =>
   (await chromeUtils.getStorage<Store>(EStorageKey.FB_SYNCED_GROUPS)) ?? {}
@@ -53,14 +70,20 @@ function allGroups(store: Store): {
   return { groups: [...seen.values()], lastSyncedAt: last }
 }
 
-const toIdentity = ({ groups, ...meta }: StoredIdentity): SyncedIdentity => ({
+const toIdentity = ({
+  groups,
+  ownerUid: _owner,
+  ...meta
+}: StoredIdentity): SyncedIdentity => ({
   ...meta,
   groupCount: groups.length
 })
 
-/** Identities that have at least one sync, profile first. */
-export async function listIdentities(): Promise<SyncedIdentity[]> {
-  const store = await read()
+/** Identities of the current account (or `ownerUid`) that have at least one sync, profile first. */
+export async function listIdentities(
+  ownerUid?: string
+): Promise<SyncedIdentity[]> {
+  const store = scoped(await read(), ownerUid)
   return Object.values(store)
     .map(toIdentity)
     .sort((a, b) =>
@@ -72,9 +95,13 @@ export async function listIdentities(): Promise<SyncedIdentity[]> {
     )
 }
 
-/** Groups of one identity, or of every identity (deduplicated) when `uid` is omitted. */
+/**
+ * Groups of one identity, or of every identity of the current account
+ * (or `ownerUid`), deduplicated, when `uid` is omitted.
+ */
 export async function getGroups(
-  uid?: string
+  uid?: string,
+  ownerUid?: string
 ): Promise<{ groups: SyncedGroup[]; lastSyncedAt: string | null }> {
   const store = await read()
   if (uid)
@@ -82,7 +109,7 @@ export async function getGroups(
       groups: store[uid]?.groups ?? [],
       lastSyncedAt: store[uid]?.lastSyncedAt ?? null
     }
-  return allGroups(store)
+  return allGroups(scoped(store, ownerUid))
 }
 
 /**
@@ -92,7 +119,9 @@ export async function getGroups(
 export async function syncGroups(
   uid: string,
   groups: SyncGroupInput[],
-  meta?: Partial<Pick<SyncedIdentity, "name" | "avatar" | "type">>
+  meta?: Partial<Pick<SyncedIdentity, "name" | "avatar" | "type">> & {
+    ownerUid?: string
+  }
 ): Promise<void> {
   const unique = new Map<string, SyncedGroup>()
   for (const g of groups) {
@@ -107,23 +136,27 @@ export async function syncGroups(
   }
   await mutate((store) => {
     const prev = store[uid]
+    const type = meta?.type ?? prev?.type ?? "profile"
     store[uid] = {
       uid,
+      ownerUid:
+        meta?.ownerUid ??
+        (type === "profile" ? uid : getMyUid() || prev?.ownerUid),
       name: meta?.name ?? prev?.name ?? uid,
       avatar: meta?.avatar ?? prev?.avatar,
-      type: meta?.type ?? prev?.type ?? "profile",
+      type,
       lastSyncedAt: new Date().toISOString(),
       groups: [...unique.values()]
     }
   })
 }
 
-/** Group counts per identity (replaces the identity-stats endpoint). */
-export async function getIdentityStats(): Promise<{
+/** Group counts per identity of the current account, or `ownerUid` (replaces the identity-stats endpoint). */
+export async function getIdentityStats(ownerUid?: string): Promise<{
   counts: Record<string, number>
   totalGroups: number
 }> {
-  const store = await read()
+  const store = scoped(await read(), ownerUid)
   const counts: Record<string, number> = {}
   for (const [uid, entry] of Object.entries(store))
     counts[uid] = entry.groups.length

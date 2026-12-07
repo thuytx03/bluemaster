@@ -1,5 +1,11 @@
 import { X } from "lucide-react"
-import { ReactNode } from "react"
+import {
+  KeyboardEvent as ReactKeyboardEvent,
+  ReactNode,
+  useEffect,
+  useId,
+  useRef
+} from "react"
 import { createPortal } from "react-dom"
 
 import { IconButton } from "./Button"
@@ -21,9 +27,28 @@ export interface ModalProps {
   bodyClassName?: string
 }
 
+const FOCUSABLE =
+  'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"]), [contenteditable="true"]'
+
+const focusablesIn = (el: Element | null): HTMLElement[] =>
+  el
+    ? Array.from(el.querySelectorAll<HTMLElement>(FOCUSABLE)).filter(
+        (n) => !n.hasAttribute("disabled") && n.getClientRects().length > 0
+      )
+    : []
+
+/** Focused element of the tree `el` lives in (the shadow root inside the panel). */
+const activeIn = (el: Element | null): Element | null => {
+  const root = el?.getRootNode() as Document | ShadowRoot | undefined
+  return root?.activeElement ?? document.activeElement
+}
+
 /**
  * Overlay dialog portaled into the sidebar layer, so it stays inside the
  * shadow DOM and above the panel. Closes on Escape and on backdrop click.
+ * Focus moves into the dialog on open (an element marked `data-autofocus`,
+ * else the first footer button of an alertdialog, else the first focusable
+ * field), Tab stays inside it, and focus returns to the opener on close.
  */
 export default function Modal({
   open,
@@ -38,7 +63,54 @@ export default function Modal({
   bodyClassName
 }: ModalProps) {
   const layer = useLayer()
+  const titleId = useId()
+  const dialogRef = useRef<HTMLDivElement>(null)
+  const footerRef = useRef<HTMLDivElement>(null)
+  const bodyRef = useRef<HTMLDivElement>(null)
   useEscape(onClose, open)
+
+  useEffect(() => {
+    if (!open) return
+    const dialog = dialogRef.current
+    if (!dialog) return
+    // still the opener: focus has not moved into the dialog yet
+    const opener = activeIn(dialog) as HTMLElement | null
+    const target =
+      dialog.querySelector<HTMLElement>("[data-autofocus]") ??
+      (role === "alertdialog" ? focusablesIn(footerRef.current)[0] : undefined) ??
+      focusablesIn(bodyRef.current)[0] ??
+      focusablesIn(dialog)[0] ??
+      dialog
+    target.focus({ preventScroll: true })
+    return () => {
+      if (opener?.isConnected && typeof opener.focus === "function")
+        opener.focus({ preventScroll: true })
+    }
+  }, [open, role])
+
+  const trapTab = (e: ReactKeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "Tab") return
+    const dialog = dialogRef.current
+    const items = focusablesIn(dialog)
+    if (!items.length) {
+      e.preventDefault()
+      return
+    }
+    const first = items[0]
+    const last = items[items.length - 1]
+    const active = activeIn(dialog)
+    if (!active || !dialog?.contains(active)) {
+      e.preventDefault()
+      first.focus()
+    } else if (e.shiftKey && active === first) {
+      e.preventDefault()
+      last.focus()
+    } else if (!e.shiftKey && active === last) {
+      e.preventDefault()
+      first.focus()
+    }
+  }
+
   if (!open) return null
 
   const node = (
@@ -48,14 +120,21 @@ export default function Modal({
         if (e.target === e.currentTarget) onClose()
       }}>
       <div
+        ref={dialogRef}
         role={role}
+        aria-modal="true"
+        aria-labelledby={titleId}
+        tabIndex={-1}
+        onKeyDown={trapTab}
         className={cn(
-          "bm-flex bm-max-h-full bm-w-full bm-max-w-[480px] bm-flex-col bm-overflow-hidden bm-rounded-xl2 bm-border bm-border-line bm-bg-surface bm-shadow-pop",
+          "bm-flex bm-max-h-full bm-w-full bm-max-w-[480px] bm-flex-col focus:bm-outline-none bm-overflow-hidden bm-rounded-xl2 bm-border bm-border-line bm-bg-surface bm-shadow-pop",
           className
         )}>
         <div className="bm-flex bm-items-start bm-gap-2 bm-px-4 bm-pt-4">
           <div className="bm-min-w-0 bm-flex-1">
-            <h2 className="bm-text-[14px] bm-font-semibold bm-text-fg">
+            <h2
+              id={titleId}
+              className="bm-text-[14px] bm-font-semibold bm-text-fg">
               {title}
             </h2>
             {subtitle && (
@@ -76,6 +155,7 @@ export default function Modal({
         </div>
         {children && (
           <div
+            ref={bodyRef}
             className={cn(
               "bm-flex bm-min-h-0 bm-flex-1 bm-flex-col bm-gap-3 bm-overflow-y-auto bm-px-4 bm-pt-3",
               bodyClassName
@@ -85,7 +165,9 @@ export default function Modal({
         )}
         <div className="bm-h-4 bm-shrink-0" />
         {footer && (
-          <div className="bm-flex bm-flex-wrap bm-justify-end bm-gap-2 bm-border-t bm-border-line bm-px-4 bm-py-3">
+          <div
+            ref={footerRef}
+            className="bm-flex bm-flex-wrap bm-justify-end bm-gap-2 bm-border-t bm-border-line bm-px-4 bm-py-3">
             {footer}
           </div>
         )}

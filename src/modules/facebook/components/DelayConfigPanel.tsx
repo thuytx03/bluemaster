@@ -36,54 +36,63 @@ export function FacebookDelayConfig({
   const { t } = useTranslation()
   const defaultsRef = useRef(defaults)
   const [isOpen, setIsOpen] = useState(false)
-  const [config, setConfig] = useState<DelayConfig>(() =>
-    getDelayConfig(storageKey, defaultsRef.current)
+  // `saved` is what the runs read (storage); `config` is the form draft.
+  // Valid edits are saved on change, so a run never uses stale values.
+  const [saved, setSaved] = useState<DelayConfig>(() =>
+    getDelayConfig(storageKey, defaults)
   )
+  const [config, setConfig] = useState<DelayConfig>(saved)
 
   useEffect(() => {
-    setConfig(getDelayConfig(storageKey, defaultsRef.current))
+    const load = () => {
+      const next = getDelayConfig(storageKey, defaultsRef.current)
+      setSaved(next)
+      setConfig(next)
+    }
+    load()
     const handle = (e: Event) => {
       const detail = (e as CustomEvent).detail as
         | { storageKey: string }
         | undefined
-      if (!detail || detail.storageKey === storageKey)
-        setConfig(getDelayConfig(storageKey, defaultsRef.current))
+      if (!detail || detail.storageKey === storageKey) load()
     }
     window.addEventListener("fb_delay_config_changed", handle)
     return () => window.removeEventListener("fb_delay_config_changed", handle)
   }, [storageKey])
 
-  const set = (key: keyof DelayConfig) => (v: number | null) =>
-    setConfig((prev) => ({ ...prev, [key]: v ?? 0 }))
-
-  const handleSave = () => {
-    if (config.minDelay < 1)
-      return toast.error(t("shared_delay_error_min_delay"))
-    if (config.maxDelay < config.minDelay)
-      return toast.error(t("shared_delay_error_max_delay"))
+  const validate = (c: DelayConfig): string | null => {
+    if (c.minDelay < 1) return "shared_delay_error_min_delay"
+    if (c.maxDelay < c.minDelay) return "shared_delay_error_max_delay"
     if (showSleepConfig) {
-      if (config.sleepAfter < 1)
-        return toast.error(t("shared_delay_error_sleep_after"))
-      if (config.minSleep < 1)
-        return toast.error(t("shared_delay_error_min_sleep"))
-      if (config.maxSleep < config.minSleep)
-        return toast.error(t("shared_delay_error_max_sleep"))
+      if (c.sleepAfter < 1) return "shared_delay_error_sleep_after"
+      if (c.minSleep < 1) return "shared_delay_error_min_sleep"
+      if (c.maxSleep < c.minSleep) return "shared_delay_error_max_sleep"
     }
     if (showLimitsConfig) {
-      if (config.totalActions < 1)
-        return toast.error(t("shared_delay_error_total_actions"))
-      if (config.maxFailures < 1)
-        return toast.error(t("shared_delay_error_max_failures"))
+      if (c.totalActions < 1) return "shared_delay_error_total_actions"
+      if (c.maxFailures < 1) return "shared_delay_error_max_failures"
     }
-    saveDelayConfig(config, storageKey)
-    toast.success(t("shared_delay_saved"))
-    onSaved?.(config)
+    return null
+  }
+
+  const error = validate(config)
+
+  const set = (key: keyof DelayConfig) => (v: number | null) => {
+    const next = { ...config, [key]: v ?? 0 }
+    setConfig(next)
+    // Save immediately when valid; an invalid draft stays unsaved and the
+    // header keeps showing the values the run will actually use.
+    if (!validate(next)) {
+      saveDelayConfig(next, storageKey)
+      onSaved?.(next)
+    }
   }
 
   const handleReset = () => {
     const d = { ...DEFAULT_DELAY_CONFIG, ...defaults }
     setConfig(d)
     saveDelayConfig(d, storageKey)
+    onSaved?.(d)
     toast.success(t("shared_delay_reset"))
   }
 
@@ -121,11 +130,18 @@ export function FacebookDelayConfig({
               <ShieldCheck size={11} /> {t("shared_delay_badge_safe")}
             </Badge>
           </span>
-          <span className="bm-block bm-truncate bm-text-[11px] bm-text-fg-muted">
-            {config.minDelay}–{config.maxDelay}s
-            {showSleepConfig &&
-              ` · ${config.sleepAfter} → ${config.minSleep}–${config.maxSleep}s`}
-            {showLimitsConfig && ` · max ${config.totalActions}`}
+          <span className="bm-flex bm-items-center bm-gap-1.5 bm-text-[11px] bm-text-fg-muted">
+            <span className="bm-truncate">
+              {saved.minDelay}–{saved.maxDelay}s
+              {showSleepConfig &&
+                ` · ${saved.sleepAfter} → ${saved.minSleep}–${saved.maxSleep}s`}
+              {showLimitsConfig && ` · max ${saved.totalActions}`}
+            </span>
+            {error && (
+              <Badge tone="warning" size="sm">
+                {t("shared_delay_unsaved")}
+              </Badge>
+            )}
           </span>
         </span>
         <ChevronDown
@@ -195,16 +211,20 @@ export function FacebookDelayConfig({
                 )}
               </>
             )}
-          <div className="bm-flex bm-justify-end bm-gap-2">
+          <div className="bm-flex bm-items-center bm-justify-end bm-gap-2">
+            <span
+              className={cn(
+                "bm-min-w-0 bm-flex-1 bm-text-[11px]",
+                error ? "bm-text-danger" : "bm-text-fg-subtle"
+              )}>
+              {error ? t(error) : t("shared_delay_autosaved")}
+            </span>
             <Button
               size="sm"
               variant="ghost"
               icon={<RotateCcw size={13} />}
               onClick={handleReset}>
               {t("shared_delay_reset_button")}
-            </Button>
-            <Button size="sm" variant="primary" onClick={handleSave}>
-              {t("shared_delay_apply_button")}
             </Button>
           </div>
         </div>

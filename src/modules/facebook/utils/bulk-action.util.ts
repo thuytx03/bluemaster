@@ -1,9 +1,17 @@
+import i18n from "i18next"
 import { toast } from "sonner"
 
+import {
+  takeFbBlockingError,
+  type FbBlockingError
+} from "src/modules/facebook/services/fb-graphql.service"
 import type { BulkState } from "src/modules/facebook/types/bulk.types"
 import { getDelayConfig } from "src/modules/facebook/utils/delay-config.util"
+import { delay } from "src/utils/common.util"
 
 export type { BulkState }
+
+type TFunction = (key: string, params?: Record<string, unknown>) => string
 
 export interface BulkActionOptions<T, A extends string = string> {
   targets: T[]
@@ -14,6 +22,34 @@ export interface BulkActionOptions<T, A extends string = string> {
   onSuccessItem?: (item: T) => void
   onFailureItem?: (item: T) => void
   onFinished?: (successCount: number, failCount: number) => void
+  /**
+   * Extra stop condition checked before every item and every delay tick, e.g.
+   * a ref tripped on unmount (`useBulkStopOnUnmount`) or an AbortSignal
+   * (`() => signal.aborted`).
+   */
+  shouldStop?: () => boolean
+  /** Stops the run when it aborts. */
+  signal?: AbortSignal
+  /** Called once when the run stops early because Facebook blocked it. */
+  onBlocked?: (error: FbBlockingError) => void
+  /** Translator; defaults to the app's i18next instance. */
+  t?: TFunction
+}
+
+export interface BulkActionResult {
+  success: number
+  fail: number
+  /** Targets left out because of the "Total actions" limit */
+  skipped: number
+  /** Set when the run stopped early because Facebook blocked the session */
+  blocked: FbBlockingError | null
+}
+
+const BLOCK_KEY: Record<FbBlockingError["kind"], string> = {
+  login_required: "facebook_bulk_blocked_login",
+  checkpoint: "facebook_bulk_blocked_checkpoint",
+  rate_limited: "facebook_bulk_blocked_rate_limit",
+  no_response: "facebook_bulk_blocked_no_response"
 }
 
 export async function runFacebookBulkAction<T, A extends string = string>({
@@ -24,22 +60,43 @@ export async function runFacebookBulkAction<T, A extends string = string>({
   executeSingle,
   onSuccessItem,
   onFailureItem,
-  onFinished
-}: BulkActionOptions<T, A>): Promise<void> {
+  onFinished,
+  shouldStop,
+  signal,
+  onBlocked,
+  t
+}: BulkActionOptions<T, A>): Promise<BulkActionResult> {
+  const tr: TFunction = t ?? ((key, params) => i18n.t(key, params) as string)
   const delayConfig = getDelayConfig()
+  const stopped = () =>
+    bulkStopRef.current || !!signal?.aborted || !!shouldStop?.()
 
   // Slice targets based on Total Actions configuration
   const limitTargets = targets.slice(0, delayConfig.totalActions)
+  const skipped = targets.length - limitTargets.length
 
   if (limitTargets.length === 0) {
-    toast.error("No targets selected or the list is empty.")
-    return
+    toast.error(tr("facebook_bulk_no_targets"))
+    return { success: 0, fail: 0, skipped, blocked: null }
+  }
+
+  if (skipped > 0) {
+    toast.info(
+      tr("facebook_bulk_skipped_over_limit", {
+        skipped,
+        limit: delayConfig.totalActions,
+        total: targets.length
+      })
+    )
   }
 
   bulkStopRef.current = false
+  // a block noted by an earlier run must not stop this one
+  takeFbBlockingError()
 
   let success = 0
   let fail = 0
+  let blocked: FbBlockingError | null = null
 
   setBulkRunning({
     type: actionType,
@@ -50,7 +107,7 @@ export async function runFacebookBulkAction<T, A extends string = string>({
   })
 
   for (let i = 0; i < limitTargets.length; i++) {
-    if (bulkStopRef.current) break
+    if (stopped()) break
 
     const item = limitTargets[i]
 
@@ -85,16 +142,29 @@ export async function runFacebookBulkAction<T, A extends string = string>({
       fail
     })
 
+    // Checkpoint / logged out / action-blocked: stop at once, whatever maxFailures says
+    blocked = takeFbBlockingError()
+    if (blocked) {
+      toast.error(tr(BLOCK_KEY[blocked.kind]), {
+        description: blocked.message,
+        duration: Infinity
+      })
+      onBlocked?.(blocked)
+      break
+    }
+
     // Check if Max Failures limit reached
     if (fail >= delayConfig.maxFailures) {
       toast.error(
-        `⚠️ The process stopped automatically after reaching the maximum failure limit (${delayConfig.maxFailures} failures).`
+        tr("facebook_bulk_stopped_max_failures", {
+          max: delayConfig.maxFailures
+        })
       )
       break
     }
 
     // Delay logic for next items
-    if (i < limitTargets.length - 1 && !bulkStopRef.current) {
+    if (i < limitTargets.length - 1 && !stopped()) {
       const isSleepTime = (i + 1) % delayConfig.sleepAfter === 0
       const waitTime = isSleepTime
         ? Math.floor(
@@ -104,23 +174,17 @@ export async function runFacebookBulkAction<T, A extends string = string>({
             Math.random() * (delayConfig.maxDelay - delayConfig.minDelay + 1)
           ) + delayConfig.minDelay
 
-      const toastId = toast.loading(
-        isSleepTime
-          ? `🛡️ Resting to avoid checkpoint. Waiting ${waitTime}s...`
-          : `⏳ Applying safe delay. Waiting ${waitTime}s...`
-      )
+      const message = (seconds: number) =>
+        tr(
+          isSleepTime ? "facebook_bulk_resting" : "facebook_bulk_safe_delay",
+          { seconds }
+        )
+      const toastId = toast.loading(message(waitTime))
 
       for (let remaining = waitTime; remaining > 0; remaining--) {
-        if (bulkStopRef.current) break
-        await new Promise((r) => setTimeout(r, 1000))
-
-        // Update countdown message
-        toast.loading(
-          isSleepTime
-            ? `🛡️ Resting to avoid checkpoint. Waiting ${remaining}s...`
-            : `⏳ Applying safe delay. Waiting ${remaining}s...`,
-          { id: toastId }
-        )
+        if (stopped()) break
+        await delay(1000)
+        toast.loading(message(remaining), { id: toastId })
       }
       toast.dismiss(toastId)
     }
@@ -130,4 +194,5 @@ export async function runFacebookBulkAction<T, A extends string = string>({
   if (onFinished) {
     onFinished(success, fail)
   }
+  return { success, fail, skipped, blocked }
 }

@@ -2,7 +2,8 @@ import {
   createContext,
   RefObject,
   useContext,
-  useEffect
+  useEffect,
+  useRef
 } from "react"
 
 /**
@@ -33,13 +34,38 @@ export const useOutsideClick = (
   }, [enabled, onOutside, refs])
 }
 
+/**
+ * Open layers (modals, popovers, menus) in opening order. Only the topmost
+ * one handles Escape, so Esc in a Select inside a Modal closes the dropdown
+ * but not the Modal.
+ */
+const escapeStack: { current: () => void }[] = []
+
+const onEscapeKey = (e: KeyboardEvent) => {
+  if (e.key !== "Escape") return
+  const top = escapeStack[escapeStack.length - 1]
+  if (!top) return
+  e.stopPropagation()
+  top.current()
+}
+
 export const useEscape = (onEscape: () => void, enabled = true) => {
+  // stable entry: a new callback each render must not move it to the top
+  const entry = useRef(onEscape)
+  useEffect(() => {
+    entry.current = onEscape
+  })
   useEffect(() => {
     if (!enabled) return
-    const handler = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onEscape()
+    const item = entry
+    escapeStack.push(item)
+    if (escapeStack.length === 1)
+      document.addEventListener("keydown", onEscapeKey, true)
+    return () => {
+      const i = escapeStack.lastIndexOf(item)
+      if (i !== -1) escapeStack.splice(i, 1)
+      if (escapeStack.length === 0)
+        document.removeEventListener("keydown", onEscapeKey, true)
     }
-    document.addEventListener("keydown", handler, true)
-    return () => document.removeEventListener("keydown", handler, true)
-  }, [enabled, onEscape])
+  }, [enabled])
 }
