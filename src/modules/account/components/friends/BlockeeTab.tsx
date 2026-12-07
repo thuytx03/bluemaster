@@ -10,6 +10,8 @@ import { useTranslation } from "react-i18next"
 import type { FriendsBulkState as BulkState } from "src/modules/facebook/types/bulk.types"
 import { Badge, Button, Checkbox, ConfirmDialog, Input } from "src/modules/shared/ui"
 
+import { BulkTargetsPreview } from "src/modules/account/components/BulkTargetsPreview"
+import { useBulkSelection } from "src/modules/account/hooks/useBulkSelection"
 import type { BlockedUser, RestrictedUser } from "src/modules/account/types/friends.types"
 import {
   addToSet,
@@ -47,6 +49,7 @@ interface BlockeeConfig {
   pendingTone: "warning" | "danger"
   tooltipPendingKey: string
   confirmActionKey: string
+  bulkConfirmTitleKey: string
   dialogExtra?: (t: TFunction) => ReactNode
 }
 
@@ -70,6 +73,7 @@ const CONFIGS: Record<BlockeeConfig["ns"], BlockeeConfig> = {
     pendingTone: "warning",
     tooltipPendingKey: "friends_restricted_unrestrict_action",
     confirmActionKey: "friends_restricted_confirm_unrestrict_action",
+    bulkConfirmTitleKey: "friends_restricted_bulk_confirm_title",
     dialogExtra: (t) => (
       <p className="bm-text-[12px] bm-text-fg-muted">{t("friends_restricted_confirm_dialog_note")}</p>
     )
@@ -88,6 +92,7 @@ const CONFIGS: Record<BlockeeConfig["ns"], BlockeeConfig> = {
     pendingTone: "danger",
     tooltipPendingKey: "friends_blocked_status_blocked",
     confirmActionKey: "friends_blocked_confirm_unblock_action",
+    bulkConfirmTitleKey: "friends_blocked_bulk_confirm_title",
     dialogExtra: (t) => (
       <p className="bm-text-[12px] bm-font-semibold bm-text-warning">
         {t("friends_blocked_confirm_dialog_warning")}
@@ -108,7 +113,8 @@ const CONFIGS: Record<BlockeeConfig["ns"], BlockeeConfig> = {
     statusPendingKey: "friends_message_blocked_status_blocked",
     pendingTone: "danger",
     tooltipPendingKey: "friends_message_blocked_status_blocked",
-    confirmActionKey: "friends_message_blocked_confirm_unblock_action"
+    confirmActionKey: "friends_message_blocked_confirm_unblock_action",
+    bulkConfirmTitleKey: "friends_message_blocked_bulk_confirm_title"
   }
 }
 
@@ -139,13 +145,13 @@ function BlockeeTab({
   const { t } = useTranslation()
   const ns = `friends_${config.ns}`
   const [searchQuery, setSearchQuery] = useState("")
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
 
   const [doneIds, setDoneIds] = useState<Set<string>>(new Set())
   const [busyIds, setBusyIds] = useState<Set<string>>(new Set())
   const [confirmUser, setConfirmUser] = useState<{ id: string; name: string } | null>(null)
+  const [confirmBulk, setConfirmBulk] = useState(false)
 
   const handleReload = () => {
     loadUsers({ cursor: null, accumulate: false, forceRefresh: true })
@@ -170,22 +176,7 @@ function BlockeeTab({
     setCurrentPage(1)
   }, [searchQuery, pageSize])
 
-  const toggleSelectAll = () => {
-    if (selectedIds.size === paginated.length) {
-      setSelectedIds(new Set())
-    } else {
-      const newSelection = new Set<string>()
-      paginated.forEach((u) => newSelection.add(u.id))
-      setSelectedIds(newSelection)
-    }
-  }
-
-  const toggleSelectOne = (id: string) => {
-    const newSelection = new Set(selectedIds)
-    if (newSelection.has(id)) newSelection.delete(id)
-    else newSelection.add(id)
-    setSelectedIds(newSelection)
-  }
+  const selection = useBulkSelection({ rows: filtered, visibleRows: paginated })
 
   const handleConfirmOne = async () => {
     if (!confirmUser) return
@@ -203,9 +194,14 @@ function BlockeeTab({
     }
   }
 
-  const bulkTargets = useMemo(() => Array.from(selectedIds).filter((id) => !doneIds.has(id)), [selectedIds, doneIds])
+  const bulkTargetRows = useMemo(
+    () => selection.selectedRows.filter((u) => !doneIds.has(u.id)),
+    [selection.selectedRows, doneIds]
+  )
+  const bulkTargets = useMemo(() => bulkTargetRows.map((u) => u.id), [bulkTargetRows])
 
   const handleBulk = async () => {
+    setConfirmBulk(false)
     const targets = bulkTargets
     if (targets.length === 0) return
     await runFacebookBulkAction({
@@ -225,7 +221,7 @@ function BlockeeTab({
         return false
       },
       onFinished: (success, fail) => {
-        setSelectedIds(new Set())
+        selection.clear()
         toast.success(t(config.toastBulkKey, { success, fail }))
       }
     })
@@ -258,7 +254,7 @@ function BlockeeTab({
           </Button>
 
           {bulkTargets.length > 0 && !bulkRunning && (
-            <Button size="xs" variant="success" onClick={handleBulk} icon={<Unlock size={13} />}>
+            <Button size="xs" variant="success" onClick={() => setConfirmBulk(true)} icon={<Unlock size={13} />}>
               {t(config.bulkButtonKey, { count: bulkTargets.length })}
             </Button>
           )}
@@ -280,8 +276,8 @@ function BlockeeTab({
             <th className={`${TH} bm-w-8 bm-text-center`}>
               <Checkbox
                 size="sm"
-                checked={paginated.length > 0 && selectedIds.size === paginated.length}
-                onChange={toggleSelectAll}
+                checked={selection.allVisibleSelected}
+                onChange={selection.toggleAllVisible}
               />
             </th>
             <th className={`${TH} bm-w-8 bm-text-center`}>#</th>
@@ -295,12 +291,12 @@ function BlockeeTab({
           {paginated.length > 0 ? (
             paginated.map((user, index) => {
               const globalIndex = (currentPage - 1) * pageSize + index + 1
-              const isSelected = selectedIds.has(user.id)
+              const isSelected = selection.isSelected(user.id)
               const isDone = doneIds.has(user.id)
               return (
                 <tr key={user.id} className={rowClass(isSelected)}>
                   <td className={`${TD} bm-text-center`}>
-                    <Checkbox size="sm" checked={isSelected} onChange={() => toggleSelectOne(user.id)} />
+                    <Checkbox size="sm" checked={isSelected} onChange={() => selection.toggle(user.id)} />
                   </td>
                   <td className={`${TD} bm-text-center bm-font-mono bm-text-fg-subtle`}>{globalIndex}</td>
                   <td className={TD}>
@@ -367,6 +363,19 @@ function BlockeeTab({
         confirmText={t(config.confirmActionKey)}
         onConfirm={handleConfirmOne}>
         {config.dialogExtra?.(t)}
+      </ConfirmDialog>
+
+      <ConfirmDialog
+        open={confirmBulk}
+        onOpenChange={(open) => !open && setConfirmBulk(false)}
+        title={t(config.bulkConfirmTitleKey, { count: bulkTargets.length })}
+        cancelText={t("shared_cancel")}
+        confirmText={t(config.confirmActionKey)}
+        onConfirm={handleBulk}>
+        <div className="bm-flex bm-flex-col bm-gap-2">
+          <BulkTargetsPreview names={bulkTargetRows.map((u) => u.name)} />
+          {config.dialogExtra?.(t)}
+        </div>
       </ConfirmDialog>
     </div>
   )

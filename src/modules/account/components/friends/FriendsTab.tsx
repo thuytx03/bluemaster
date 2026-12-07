@@ -41,6 +41,8 @@ import {
   Toolbar,
   UserCell
 } from "src/modules/account/components/friends/FriendsTableParts"
+import { BulkTargetsPreview } from "src/modules/account/components/BulkTargetsPreview"
+import { useBulkSelection } from "src/modules/account/hooks/useBulkSelection"
 import type { Friend } from "src/modules/account/types/friends.types"
 import { TableFacebookPagination } from "src/modules/facebook/components/TablePagination"
 import type { FriendsBulkState as BulkState } from "src/modules/facebook/types/bulk.types"
@@ -67,6 +69,10 @@ interface FriendsTabProps {
   setRestrictedIds: Dispatch<SetStateAction<Set<string>>>
   messageBlockedIds: Set<string>
   setMessageBlockedIds: Dispatch<SetStateAction<Set<string>>>
+  unfriendedIds: Set<string>
+  setUnfriendedIds: Dispatch<SetStateAction<Set<string>>>
+  blockedIds: Set<string>
+  setBlockedIds: Dispatch<SetStateAction<Set<string>>>
   blockMessage: (id: string, action: "BLOCK" | "UNBLOCK") => Promise<boolean>
   poke: (id: string) => Promise<boolean>
   bulkRunning: BulkState | null
@@ -88,6 +94,10 @@ export function FriendsTab({
   setRestrictedIds,
   messageBlockedIds,
   setMessageBlockedIds,
+  unfriendedIds,
+  setUnfriendedIds,
+  blockedIds,
+  setBlockedIds,
   blockMessage,
   poke,
   bulkRunning,
@@ -95,14 +105,11 @@ export function FriendsTab({
   bulkStopRef
 }: FriendsTabProps) {
   const { t } = useTranslation()
-  const [unfriendedIds, setUnfriendedIds] = useState<Set<string>>(new Set())
   const [unfriendingIds, setUnfriendingIds] = useState<Set<string>>(new Set())
-  const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set())
   const [blockingIds, setBlockingIds] = useState<Set<string>>(new Set())
   const [unblockingIds, setUnblockingIds] = useState<Set<string>>(new Set())
 
   const [searchQuery, setSearchQuery] = useState("")
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   const [currentPage, setCurrentPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
 
@@ -124,6 +131,7 @@ export function FriendsTab({
   const [confirmUnfriendUser, setConfirmUnfriendUser] = useState<Target>(null)
   const [confirmUnblockUser, setConfirmUnblockUser] = useState<Target>(null)
   const [confirmBulkBlock, setConfirmBulkBlock] = useState(false)
+  const [confirmBulkUnfriend, setConfirmBulkUnfriend] = useState(false)
   const [confirmRestrictUser, setConfirmRestrictUser] = useState<Target>(null)
   const [confirmUnrestrictUser, setConfirmUnrestrictUser] =
     useState<Target>(null)
@@ -159,22 +167,10 @@ export function FriendsTab({
     setCurrentPage(1)
   }, [searchQuery, pageSize])
 
-  const toggleSelectAll = () => {
-    if (selectedIds.size === paginatedFriends.length) {
-      setSelectedIds(new Set())
-    } else {
-      const newSelection = new Set<string>()
-      paginatedFriends.forEach((f) => newSelection.add(f.id))
-      setSelectedIds(newSelection)
-    }
-  }
-
-  const toggleSelectOne = (id: string) => {
-    const newSelection = new Set(selectedIds)
-    if (newSelection.has(id)) newSelection.delete(id)
-    else newSelection.add(id)
-    setSelectedIds(newSelection)
-  }
+  const selection = useBulkSelection({
+    rows: filteredFriends,
+    visibleRows: paginatedFriends
+  })
 
   const handleUnfriendOne = async (id: string, name: string) => {
     setUnfriendingIds((prev) => addToSet(prev, id))
@@ -295,56 +291,44 @@ export function FriendsTab({
     }
   }
 
-  const bulkUnfriendTargets = useMemo(
-    () => Array.from(selectedIds).filter((id) => !unfriendedIds.has(id)),
-    [selectedIds, unfriendedIds]
+  // Every bulk action works on the visible selection minus people already
+  // unfriended or blocked (their rows offer no actions any more).
+  const activeSelectedIds = useMemo(
+    () =>
+      selection.selectedIds.filter(
+        (id) => !unfriendedIds.has(id) && !blockedIds.has(id)
+      ),
+    [selection.selectedIds, unfriendedIds, blockedIds]
   )
 
-  const bulkBlockTargets = useMemo(
-    () => Array.from(selectedIds).filter((id) => !blockedIds.has(id)),
-    [selectedIds, blockedIds]
-  )
+  const bulkUnfriendTargets = activeSelectedIds
+  const bulkBlockTargets = activeSelectedIds
+  const bulkPokeTargets = activeSelectedIds
 
   const bulkRestrictTargets = useMemo(
-    () =>
-      Array.from(selectedIds).filter(
-        (id) =>
-          !restrictedIds.has(id) &&
-          !unfriendedIds.has(id) &&
-          !blockedIds.has(id)
-      ),
-    [selectedIds, restrictedIds, unfriendedIds, blockedIds]
+    () => activeSelectedIds.filter((id) => !restrictedIds.has(id)),
+    [activeSelectedIds, restrictedIds]
   )
 
   const bulkBlockMessageTargets = useMemo(
-    () =>
-      Array.from(selectedIds).filter(
-        (id) =>
-          !messageBlockedIds.has(id) &&
-          !unfriendedIds.has(id) &&
-          !blockedIds.has(id)
-      ),
-    [selectedIds, messageBlockedIds, unfriendedIds, blockedIds]
-  )
-
-  const bulkPokeTargets = useMemo(
-    () =>
-      Array.from(selectedIds).filter(
-        (id) => !unfriendedIds.has(id) && !blockedIds.has(id)
-      ),
-    [selectedIds, unfriendedIds, blockedIds]
+    () => activeSelectedIds.filter((id) => !messageBlockedIds.has(id)),
+    [activeSelectedIds, messageBlockedIds]
   )
 
   const bulkUnrestrictTargets = useMemo(
-    () =>
-      Array.from(selectedIds).filter(
-        (id) =>
-          restrictedIds.has(id) && !unfriendedIds.has(id) && !blockedIds.has(id)
-      ),
-    [selectedIds, restrictedIds, unfriendedIds, blockedIds]
+    () => activeSelectedIds.filter((id) => restrictedIds.has(id)),
+    [activeSelectedIds, restrictedIds]
   )
 
-  const handleBulkUnfriend = async () => {
+  const namesOf = (ids: string[]) => {
+    const wanted = new Set(ids)
+    return selection.selectedRows
+      .filter((f) => wanted.has(f.id))
+      .map((f) => f.name)
+  }
+
+  const handleConfirmBulkUnfriend = async () => {
+    setConfirmBulkUnfriend(false)
     const targets = bulkUnfriendTargets
     if (targets.length === 0) return
     await runFacebookBulkAction({
@@ -514,7 +498,7 @@ export function FriendsTab({
     const targets = bulkUnrestrictTargets
     if (targets.length === 0) return
     await runBulkUnrestrict(targets)
-    setSelectedIds(new Set())
+    selection.clear()
   }
 
   const stopBulk = () => {
@@ -525,9 +509,7 @@ export function FriendsTab({
 
   const handleExport = () => {
     const listToExport =
-      selectedIds.size > 0
-        ? localFriends.filter((f) => selectedIds.has(f.id))
-        : localFriends
+      selection.count > 0 ? selection.selectedRows : localFriends
 
     if (listToExport.length === 0) {
       toast.error(t("friends_friends_tab_toast_export_no_data"))
@@ -647,18 +629,18 @@ export function FriendsTab({
             disabled={!!bulkRunning}
             icon={<Download size={13} />}>
             {t("friends_friends_tab_btn_export")} (
-            {selectedIds.size > 0 ? selectedIds.size : localFriends.length})
+            {selection.count > 0 ? selection.count : localFriends.length})
           </Button>
         </div>
 
-        {selectedIds.size > 0 && !bulkRunning && (
+        {selection.count > 0 && !bulkRunning && (
           <div className="bm-flex bm-flex-wrap bm-items-center bm-gap-1.5">
             {bulkUnfriendTargets.length > 0 && (
               <Button
                 size="xs"
                 variant="outline"
                 className="bm-border-warning/40 bm-text-warning"
-                onClick={handleBulkUnfriend}
+                onClick={() => setConfirmBulkUnfriend(true)}
                 icon={<UserMinus size={13} />}>
                 {t("friends_friends_tab_btn_bulk_unfriend", {
                   count: bulkUnfriendTargets.length
@@ -744,11 +726,8 @@ export function FriendsTab({
             <th className={`${TH} bm-w-8 bm-text-center`}>
               <Checkbox
                 size="sm"
-                checked={
-                  paginatedFriends.length > 0 &&
-                  selectedIds.size === paginatedFriends.length
-                }
-                onChange={toggleSelectAll}
+                checked={selection.allVisibleSelected}
+                onChange={selection.toggleAllVisible}
               />
             </th>
             <th className={`${TH} bm-w-8 bm-text-center`}>#</th>
@@ -767,7 +746,7 @@ export function FriendsTab({
           {paginatedFriends.length > 0 ? (
             paginatedFriends.map((friend, index) => {
               const globalIndex = (currentPage - 1) * pageSize + index + 1
-              const isSelected = selectedIds.has(friend.id)
+              const isSelected = selection.isSelected(friend.id)
               const isUnfriended = unfriendedIds.has(friend.id)
               const isBlocked = blockedIds.has(friend.id)
               const isRestricted = restrictedIds.has(friend.id)
@@ -778,7 +757,7 @@ export function FriendsTab({
                     <Checkbox
                       size="sm"
                       checked={isSelected}
-                      onChange={() => toggleSelectOne(friend.id)}
+                      onChange={() => selection.toggle(friend.id)}
                     />
                   </td>
                   <td
@@ -860,7 +839,10 @@ export function FriendsTab({
                             icon={<UserMinus size={12} />}
                             loading={unfriendingIds.has(friend.id)}
                             onClick={() =>
-                              handleUnfriendOne(friend.id, friend.name)
+                              setConfirmUnfriendUser({
+                                id: friend.id,
+                                name: friend.name
+                              })
                             }>
                             {t("friends_friends_tab_tooltip_unfriend")}
                           </Button>
@@ -987,6 +969,19 @@ export function FriendsTab({
           if (confirmUnfriendUser) void handleUnfriendOne(confirmUnfriendUser.id, confirmUnfriendUser.name)
         }}
       />
+      <ConfirmDialog
+        open={confirmBulkUnfriend}
+        onOpenChange={(open) => !open && setConfirmBulkUnfriend(false)}
+        title={t("friends_friends_tab_dialog_bulk_unfriend_title", {
+          count: bulkUnfriendTargets.length
+        })}
+        description={t("friends_friends_tab_dialog_unfriend_desc")}
+        cancelText={t("friends_friends_tab_dialog_cancel")}
+        confirmText={t("friends_friends_tab_tooltip_unfriend")}
+        destructive
+        onConfirm={handleConfirmBulkUnfriend}>
+        <BulkTargetsPreview names={namesOf(bulkUnfriendTargets)} />
+      </ConfirmDialog>
       <ConfirmDialog
         open={!!confirmBlockUser}
         onOpenChange={(open) => !open && setConfirmBlockUser(null)}

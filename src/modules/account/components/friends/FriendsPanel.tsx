@@ -41,12 +41,23 @@ export function FriendsPanel() {
   } = useFriends()
 
   const [localFriends, setLocalFriends] = useState<Friend[]>([])
+  // Kept here (not in FriendsTab) so they survive switching tabs.
+  const [unfriendedIds, setUnfriendedIds] = useState<Set<string>>(new Set())
+  const [blockedIds, setBlockedIds] = useState<Set<string>>(new Set())
   const [restrictedIds, setRestrictedIds] = useState<Set<string>>(new Set())
   const [messageBlockedIds, setMessageBlockedIds] = useState<Set<string>>(
     new Set()
   )
   const [bulkRunning, setBulkRunning] = useState<BulkState | null>(null)
   const bulkStopRef = useRef<boolean>(false)
+
+  // Stop a running bulk action when the panel goes away.
+  useEffect(
+    () => () => {
+      bulkStopRef.current = true
+    },
+    []
+  )
 
   useEffect(() => {
     if (profile?.uid) {
@@ -58,11 +69,13 @@ export function FriendsPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [profile?.uid])
 
+  // Mirror the API list, but keep the old rows while a reload has not
+  // delivered its first page yet (avoids an empty flash).
   useEffect(() => {
-    if (apiFriends && apiFriends.length > 0) {
+    if (apiFriends.length > 0 || state !== "loading") {
       setLocalFriends(apiFriends)
     }
-  }, [apiFriends])
+  }, [apiFriends, state])
 
   useEffect(() => {
     if (restrictedUsers && restrictedUsers.length > 0) {
@@ -113,6 +126,10 @@ export function FriendsPanel() {
                 setRestrictedIds={setRestrictedIds}
                 messageBlockedIds={messageBlockedIds}
                 setMessageBlockedIds={setMessageBlockedIds}
+                unfriendedIds={unfriendedIds}
+                setUnfriendedIds={setUnfriendedIds}
+                blockedIds={blockedIds}
+                setBlockedIds={setBlockedIds}
                 blockMessage={blockMessage}
                 poke={poke}
                 {...bulkProps}

@@ -1,3 +1,5 @@
+import { useMemo } from "react"
+
 import { ESocialProvider } from "src/constants/enum"
 import useAuthStore from "src/stores/auth.store"
 
@@ -8,13 +10,18 @@ import useAuthStore from "src/stores/auth.store"
  */
 export function useFacebook() {
   const account = useAuthStore((s) => s.accounts[ESocialProvider.FACEBOOK])
-  const profile = account
-    ? {
-        uid: account.id,
-        name: account.name,
-        avatar: account.avatar,
-        fb_dtsg: account.fbDtsg
-      }
-    : null
+  // stable identity per account, so hooks depending on `profile` do not re-run every render
+  const profile = useMemo(
+    () =>
+      account
+        ? {
+            uid: account.id,
+            name: account.name,
+            avatar: account.avatar,
+            fb_dtsg: account.fbDtsg
+          }
+        : null,
+    [account]
+  )
   return { profile, isLoggedIn: !!account }
 }

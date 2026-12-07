@@ -16,7 +16,12 @@ import {
   nowTs,
   randInt
 } from "src/modules/automation/utils/max-power-share.util"
+import {
+  DEFAULT_MAX_CONSECUTIVE_FAILS,
+  isBlockedMessage
+} from "src/modules/automation/utils/fb-errors.util"
 import { useFacebook } from "src/modules/facebook/hooks/useFacebookSession"
+import { waitWhilePaused, waitWithCountdown } from "src/utils/run-control.util"
 import { spinBare } from "src/utils/spin-text.util"
 
 const EMPTY_PROGRESS: MaxPowerShareProgress = {
@@ -25,7 +30,6 @@ const EMPTY_PROGRESS: MaxPowerShareProgress = {
   success: 0,
   fail: 0
 }
-const wait = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 /** Run controller of one share job; a new run gets a new token so a stopped loop can never resume. */
 interface RunToken {
@@ -43,6 +47,8 @@ export function useMaxPowerShare() {
   const [logs, setLogs] = useState<ShareLog[]>([])
   const [countdown, setCountdown] = useState<number | null>(null)
   const [statusMsg, setStatusMsg] = useState("")
+  /** Stop was pressed and the share in flight is still finishing */
+  const [stopping, setStopping] = useState(false)
 
   const pausedRef = useRef(false)
   const runRef = useRef<RunToken>({ aborted: true })
@@ -74,32 +80,46 @@ export function useMaxPowerShare() {
       const token: RunToken = { aborted: false }
       runRef.current = token
       pausedRef.current = false
+      /** false once reset / a newer run replaced this run: it must not write into their UI */
+      const live = () => runRef.current === token
 
-      const waitIfPaused = async () => {
-        while (pausedRef.current && !token.aborted) await wait(200)
-        return !token.aborted
-      }
-
-      const sleepWithCountdown = async (ms: number, label?: string) => {
-        const totalSec = Math.ceil(ms / 1000)
-        for (let s = totalSec; s >= 0; s--) {
-          while (pausedRef.current && !token.aborted) {
-            setCountdown(null)
-            await wait(200)
-          }
-          if (token.aborted) {
-            setCountdown(null)
-            return false
-          }
-          setCountdown(s)
-          if (label)
+      const signals = { isAborted: () => token.aborted, isPaused: () => pausedRef.current }
+      const waitIfPaused = () => waitWhilePaused(signals)
+      /** Waits with a visible countdown (deadline based, pause aware; see waitWithCountdown) */
+      const sleepWithCountdown = (ms: number, label: string) =>
+        waitWithCountdown(ms, signals, (left) => {
+          if (!live()) return
+          setCountdown(left)
+          if (left !== null)
             setStatusMsg(
-              t("max_power_share_status_label_countdown", { label, seconds: s })
+              t("max_power_share_status_label_countdown", { label, seconds: left })
             )
-          if (s === 0) break
-          await wait(1000)
+        })
+      const addLog = (entry: ShareLog) => {
+        if (live()) setLogs((prev) => [...prev, entry])
+      }
+      const maxFails = config.stopAfterErrors ?? DEFAULT_MAX_CONSECUTIVE_FAILS
+      let consecutiveFails = 0
+      /** Counts a share result; true when the run must stop (account blocked / too many failures) */
+      const shouldStop = (ok: boolean, failMsg?: string) => {
+        if (ok) {
+          consecutiveFails = 0
+          return false
         }
-        setCountdown(null)
+        consecutiveFails++
+        const blocked = isBlockedMessage(failMsg)
+        if (!blocked && !(maxFails > 0 && consecutiveFails >= maxFails)) return false
+        addLog({
+          groupId: "",
+          groupName: "",
+          identityName: "",
+          ok: false,
+          msg: blocked
+            ? t("max_power_share_log_stopped_blocked")
+            : t("max_power_share_log_stopped_consecutive_errors", { count: consecutiveFails }),
+          postUrl: "",
+          ts: nowTs()
+        })
         return true
       }
 
@@ -114,6 +134,7 @@ export function useMaxPowerShare() {
 
       let groupsSinceRest = 0
       setRunState("running")
+      setStopping(false)
       setError(null)
       setLogs([])
       const totalTasks = config.groups.length + config.shareToTimelines.length
@@ -126,13 +147,15 @@ export function useMaxPowerShare() {
 
       let success = 0
       let fail = 0
+      let halted = false
 
       for (let i = 0; i < config.groups.length; i++) {
         if (!(await waitIfPaused())) break
 
         const group = config.groups[i]
         const ts = nowTs()
-        setStatusMsg(
+        if (live())
+          setStatusMsg(
           t("max_power_share_status_turn_group", {
             current: i + 1,
             total: config.groups.length,
@@ -151,21 +174,22 @@ export function useMaxPowerShare() {
         if (result.ok) success++
         else fail++
 
-        setLogs((prev) => [
-          ...prev,
-          {
-            groupId: group.groupId,
-            groupName: group.groupName,
-            identityName: group.identityName ?? "",
-            ok: result.ok,
-            msg: result.ok
-              ? t("max_power_share_log_share_success")
-              : result.error ?? t("max_power_share_log_share_failed"),
-            postUrl: result.postUrl,
-            ts
-          }
-        ])
-        setProgress({ current: i + 1, total: totalTasks, success, fail })
+        addLog({
+          groupId: group.groupId,
+          groupName: group.groupName,
+          identityName: group.identityName ?? "",
+          ok: result.ok,
+          msg: result.ok
+            ? t("max_power_share_log_share_success")
+            : result.error ?? t("max_power_share_log_share_failed"),
+          postUrl: result.postUrl,
+          ts
+        })
+        if (live()) setProgress({ current: i + 1, total: totalTasks, success, fail })
+        if (shouldStop(result.ok, result.error)) {
+          halted = true
+          break
+        }
 
         if (result.ok) groupsSinceRest++
 
@@ -177,7 +201,8 @@ export function useMaxPowerShare() {
           i < config.groups.length - 1
         ) {
           groupsSinceRest = 0
-          setStatusMsg(
+          if (live())
+            setStatusMsg(
             t("max_power_share_status_resting", { minutes: config.restMinutes })
           )
           const cont = await sleepWithCountdown(
@@ -195,13 +220,16 @@ export function useMaxPowerShare() {
       }
 
       // Timeline shares for every identity with "share to timeline" enabled
-      for (let i = 0; i < config.shareToTimelines.length; i++) {
+      // nothing more is shared once the run halted on the groups
+      const timelines = halted ? [] : config.shareToTimelines
+      for (let i = 0; i < timelines.length; i++) {
         if (!(await waitIfPaused())) break
 
-        const timeline = config.shareToTimelines[i]
+        const timeline = timelines[i]
         const ts = nowTs()
         const taskIdx = config.groups.length + i
-        setStatusMsg(
+        if (live())
+          setStatusMsg(
           t("max_power_share_status_sharing_timeline", {
             current: i + 1,
             total: config.shareToTimelines.length,
@@ -219,21 +247,19 @@ export function useMaxPowerShare() {
         if (result.ok) success++
         else fail++
 
-        setLogs((prev) => [
-          ...prev,
-          {
-            groupId: timeline.uid,
-            groupName: t("max_power_share_label_personal_timeline"),
-            identityName: timeline.name || timeline.uid,
-            ok: result.ok,
-            msg: result.ok
-              ? t("max_power_share_log_timeline_share_success")
-              : result.error ?? t("max_power_share_log_share_failed"),
-            postUrl: result.postUrl,
-            ts
-          }
-        ])
-        setProgress({ current: taskIdx + 1, total: totalTasks, success, fail })
+        addLog({
+          groupId: timeline.uid,
+          groupName: t("max_power_share_label_personal_timeline"),
+          identityName: timeline.name || timeline.uid,
+          ok: result.ok,
+          msg: result.ok
+            ? t("max_power_share_log_timeline_share_success")
+            : result.error ?? t("max_power_share_log_share_failed"),
+          postUrl: result.postUrl,
+          ts
+        })
+        if (live()) setProgress({ current: taskIdx + 1, total: totalTasks, success, fail })
+        if (shouldStop(result.ok, result.error)) break
 
         if (
           taskIdx + 1 < totalTasks &&
@@ -243,10 +269,14 @@ export function useMaxPowerShare() {
           break
       }
 
-      if (runRef.current !== token) return
+      if (!live()) return
+      const stopped = token.aborted
+      // finished: a later Stop has nothing to wait for
+      token.aborted = true
       setStatusMsg("")
       setCountdown(null)
-      setRunState(token.aborted ? "idle" : "done")
+      setStopping(false)
+      setRunState(stopped ? "idle" : "done")
     },
     [profile, t]
   )
@@ -261,17 +291,23 @@ export function useMaxPowerShare() {
     setRunState("running")
   }, [])
 
+  /** The loop finishes the share in flight, then sets runState "idle"; `stopping` is true meanwhile */
   const stop = useCallback(() => {
+    if (runRef.current.aborted) return
     runRef.current.aborted = true
     pausedRef.current = false
-    setRunState("idle")
+    setStopping(true)
+    setRunState("running")
     setCountdown(null)
     setStatusMsg("")
   }, [])
 
   const reset = useCallback(() => {
     runRef.current.aborted = true
+    // detach the old run: whatever it still finishes no longer reaches this screen
+    runRef.current = { aborted: true }
     pausedRef.current = false
+    setStopping(false)
     setRunState("idle")
     setError(null)
     setLogs([])
@@ -282,6 +318,7 @@ export function useMaxPowerShare() {
 
   return {
     runState,
+    stopping,
     error,
     progress,
     logs,

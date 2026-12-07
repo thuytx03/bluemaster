@@ -1,29 +1,20 @@
-import {
-  CheckCircle2,
-  ExternalLink,
-  Layers,
-  Pause,
-  Play,
-  RotateCcw,
-  Square,
-  XCircle
-} from "lucide-react"
+import { CheckCircle2, ExternalLink, Layers, XCircle } from "lucide-react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { RunControls } from "src/modules/automation/components/shared/RunControls"
+import { RunStats } from "src/modules/automation/components/shared/RunStats"
 import type {
   LogEntry,
   PostCampaignProgress,
   PostCampaignRunState
 } from "src/modules/automation/types/post-campaign.types"
 import {
-  Button,
   Callout,
   cn,
   Progress,
   Segmented,
-  Spinner,
-  StatTile
+  Spinner
 } from "src/modules/shared/ui"
 
 interface Props {
@@ -34,6 +25,8 @@ interface Props {
   countdown: number | null
   statusMsg: string
   error: string | null
+  /** Stop requested, loop not exited yet */
+  stopping?: boolean
   onPause: () => void
   onResume: () => void
   onStop: () => void
@@ -50,6 +43,7 @@ export function Step4Running({
   countdown,
   statusMsg,
   error,
+  stopping,
   onPause,
   onResume,
   onStop,
@@ -107,26 +101,25 @@ export function Step4Running({
         )}
       </div>
 
-      <div className="bm-grid bm-grid-cols-3 bm-gap-2">
-        <StatTile
-          size="sm"
-          tone="info"
-          label={t("campaign_manager_stat_total")}
-          value={progress.total}
-        />
-        <StatTile
-          size="sm"
-          tone="success"
-          label={t("campaign_manager_stat_success")}
-          value={progress.success}
-        />
-        <StatTile
-          size="sm"
-          tone="danger"
-          label={t("campaign_manager_stat_fail")}
-          value={progress.fail}
-        />
-      </div>
+      <RunStats
+        items={[
+          {
+            tone: "info",
+            label: t("campaign_manager_stat_total"),
+            value: progress.total
+          },
+          {
+            tone: "success",
+            label: t("campaign_manager_stat_success"),
+            value: progress.success
+          },
+          {
+            tone: "danger",
+            label: t("campaign_manager_stat_fail"),
+            value: progress.fail
+          }
+        ]}
+      />
 
       <Segmented<LogTab>
         size="sm"
@@ -282,44 +275,21 @@ export function Step4Running({
         </Callout>
       )}
 
-      <div className="bm-flex bm-flex-wrap bm-items-center bm-gap-2 bm-border-t bm-border-line bm-pt-3">
-        {isRunning && (
-          <Button
-            variant="outline"
-            size="sm"
-            icon={<Pause size={13} />}
-            onClick={onPause}>
-            {t("campaign_manager_pause")}
-          </Button>
-        )}
-        {isPaused && (
-          <Button
-            variant="primary"
-            size="sm"
-            icon={<Play size={13} />}
-            onClick={onResume}>
-            {t("campaign_manager_resume")}
-          </Button>
-        )}
-        {(isRunning || isPaused) && (
-          <Button
-            variant="danger"
-            size="sm"
-            icon={<Square size={13} />}
-            onClick={onStop}>
-            {t("campaign_manager_stop_campaign")}
-          </Button>
-        )}
-        {!isRunning && !isPaused && (
-          <Button
-            variant="outline"
-            size="sm"
-            icon={<RotateCcw size={13} />}
-            onClick={onNewCampaign}>
-            {t("campaign_manager_new_campaign")}
-          </Button>
-        )}
-      </div>
+      <RunControls
+        isRunning={isRunning}
+        isPaused={isPaused}
+        stopping={stopping}
+        onPause={onPause}
+        onResume={onResume}
+        onStop={onStop}
+        onBack={onNewCampaign}
+        labels={{
+          pause: t("campaign_manager_pause"),
+          resume: t("campaign_manager_resume"),
+          stop: t("campaign_manager_stop_campaign"),
+          back: t("campaign_manager_new_campaign")
+        }}
+      />
     </div>
   )
 }

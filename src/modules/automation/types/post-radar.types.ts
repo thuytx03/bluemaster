@@ -72,6 +72,8 @@ export interface RadarRunOptions {
   isAnonymous: boolean
   postMode: RadarPostMode
   cloneCaption: string
+  /** Stop after this many failures in a row (0 = never; omitted = DEFAULT_MAX_CONSECUTIVE_FAILS) */
+  stopAfterErrors?: number
 }
 
 export interface RadarPublishResult {

@@ -33,6 +33,7 @@ import useInboxStore from "src/modules/inbox/stores/inbox.store"
 import { ISendLogEntry } from "src/modules/inbox/types/inbox.types"
 import { isCampaignDone } from "src/modules/inbox/utils/campaign.util"
 import { formatNumber } from "src/modules/inbox/utils/inbox-filter.util"
+import { exportToCSV } from "src/utils/export.util"
 
 const STATUS_TONE: Record<string, TBadgeTone> = {
   success: "success",
@@ -95,6 +96,7 @@ const Step6Send: React.FC = () => {
     currentCustomer,
     restUntil,
     logs,
+    results,
     scheduledStartAt,
     scheduledEndAt,
     error
@@ -109,24 +111,19 @@ const Step6Send: React.FC = () => {
   const restSecondsLeft = restUntil > now ? Math.ceil((restUntil - now) / 1000) : 0
 
   const handleExportReport = () => {
-    const csvRows = [
+    // `results` covers every processed customer; `logs` only keeps the last 200 (older jobs have no results)
+    const rows = results?.length ? results : logs
+    exportToCSV(
       ["Tên", "ID", "Trạng thái", "Thời gian", "Lỗi"],
-      ...logs.map((l) => [
-        l.customerName,
-        l.customerId,
-        STATUS_LABEL[l.status],
-        dayjs(l.timestamp).format("HH:mm:ss"),
-        l.error ?? ""
-      ])
-    ]
-    const csv = csvRows.map((r) => r.join(",")).join("\n")
-    const blob = new Blob(["﻿" + csv], { type: "text/csv;charset=utf-8;" })
-    const url = URL.createObjectURL(blob)
-    const a = document.createElement("a")
-    a.href = url
-    a.download = `bao_cao_${campaign.fanpageName}_${dayjs().format("YYYYMMDD_HHmm")}.csv`
-    a.click()
-    URL.revokeObjectURL(url)
+      rows.map((r) => [
+        r.customerName,
+        r.customerId,
+        STATUS_LABEL[r.status],
+        dayjs(r.timestamp).format("DD/MM/YYYY HH:mm:ss"),
+        r.error ?? ""
+      ]),
+      `bao_cao_${campaign.fanpageName}_${dayjs().format("YYYYMMDD_HHmm")}.csv`
+    )
   }
 
   const logColumns = useMemo<DataColumn<ISendLogEntry>[]>(

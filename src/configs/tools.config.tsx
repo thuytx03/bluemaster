@@ -25,7 +25,6 @@ import {
 import { ReactNode, useMemo } from "react"
 import { useTranslation } from "react-i18next"
 
-import { FacebookIcon } from "src/assets/icons"
 import { APP_ROUTES } from "src/constants/route.constants"
 
 export type TToolKey =
@@ -52,7 +51,7 @@ export type TToolKey =
   | "fb-message-cleaner"
 
 export type TToolCategory =
-  | "facebook"
+  | "extract"
   | "account"
   | "content"
   | "automation"
@@ -92,11 +91,11 @@ export const useToolCategories = (): ToolCategory[] => {
   return useMemo(
     () => [
       {
-        key: "facebook",
-        label: "Facebook",
-        railLabel: "Facebook",
-        icon: <FacebookIcon />,
-        description: t("cat_facebook_desc")
+        key: "extract",
+        label: t("cat_extract"),
+        railLabel: t("cat_extract_short"),
+        icon: <Download />,
+        description: t("cat_extract_desc")
       },
       {
         key: "account",
@@ -146,7 +145,7 @@ export const useTools = (): Tool[] => {
     () => [
       {
         key: "batch-download",
-        category: "facebook",
+        category: "extract",
         path: APP_ROUTES.DOWNLOAD_ALL.FACEBOOK,
         label: t("batch_download"),
         description: t("nav_batch_download_desc"),
@@ -155,7 +154,7 @@ export const useTools = (): Tool[] => {
       },
       {
         key: "scan-uid",
-        category: "facebook",
+        category: "extract",
         path: APP_ROUTES.FACEBOOK.EXTRACT_UID,
         label: t("scan_uid"),
         description: t("nav_scan_uid_desc"),
@@ -174,7 +173,7 @@ export const useTools = (): Tool[] => {
       },
       {
         key: "access-token",
-        category: "facebook",
+        category: "utility",
         path: APP_ROUTES.FACEBOOK.ACCESS_TOKEN,
         label: "Access Token",
         description: t("eaab_extract_desc"),
@@ -183,7 +182,7 @@ export const useTools = (): Tool[] => {
       },
       {
         key: "multi-url-download",
-        category: "facebook",
+        category: "extract",
         path: APP_ROUTES.MULTI_URL_DOWNLOAD,
         label: t("multi_url_download"),
         description: t("nav_multi_url_download_desc"),

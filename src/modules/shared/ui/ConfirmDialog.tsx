@@ -48,6 +48,7 @@ export default function ConfirmDialog({
           <Button
             size="sm"
             variant="outline"
+            data-autofocus
             onClick={() => onOpenChange(false)}
             disabled={loading}>
             {cancelText ?? t("shared_cancel")}

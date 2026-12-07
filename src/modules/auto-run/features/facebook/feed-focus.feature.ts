@@ -50,6 +50,8 @@ const ATTR = "data-bm-ff"
 const STYLE_ID = "bm-feed-focus-style"
 /** A post with no readable header after this long is a reels / suggestions block, not a person's post */
 const UNDECIDED_GRACE_MS = 1500
+/** A feed child still without author or text after this long is given up on (shown) */
+const UNDECIDED_MAX_AGE_MS = 10_000
 const FLUSH_MS = 5000
 const SPONSORED_LABELS = new Set(["sponsored", "được tài trợ"])
 
@@ -139,9 +141,11 @@ export function activate(): () => void {
       }
       // still rendering, or a block without an author (reels tray, "people you may know"…)
       if (!firstSeen.has(post)) firstSeen.set(post, now)
+      const age = now - (firstSeen.get(post) ?? now)
       const loaded = (post.textContent?.length ?? 0) > 40
-      if (loaded && now - (firstSeen.get(post) ?? now) > UNDECIDED_GRACE_MS)
-        mark(post, "hide")
+      if (loaded && age > UNDECIDED_GRACE_MS) mark(post, "hide")
+      // near-empty blocks (spacers, placeholders) that never fill in: leave them visible and stop polling
+      else if (!loaded && age > UNDECIDED_MAX_AGE_MS) mark(post, "show")
       else schedule(UNDECIDED_GRACE_MS)
     }
   }

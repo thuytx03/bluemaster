@@ -13,6 +13,32 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ### Changed
 - The managed-Pages list (Inbox) also returns each Page's profile id, which invite / follow APIs need.
+- The "Facebook" menu group is now "Download & Extract" (bulk download, multi-URL download, UID scan) with a download icon; Access Token moved to Utilities.
+- Delay settings are saved as soon as they are valid (no Apply button), so a run always uses what the panel shows.
+- Bulk unfriend / unblock / unfollow / unlike, Max Power Share and large Post Radar runs ask for confirmation first; Max Power Share no longer ticks every group by default.
+
+### Security
+- The localhost bridge (`externally_connectable`) only answers `ping` in production builds. Before, any page on localhost could call `chrome.*` (every cookie of every site) and read the Facebook cookies and `fb_dtsg`.
+- The Facebook cookie string is no longer stored with the account or returned by `GET_FB_USER_INFO`.
+- Header-rewrite rules (Origin / Sec-Fetch-Site) only apply to Bluemaster's own requests, not to every site's requests to facebook.com.
+- The background only accepts messages from Bluemaster itself; credentialed fetch relays are limited to Facebook-owned hosts, and cookie calls to Facebook unless they come from the cookie tool.
+- Cookie export no longer shows other sites' cookies inside the facebook.com page; CSV exports neutralise formulas (`=`, `+`, `-`, `@`); Post Radar CSV imports keep only facebook.com links and https images.
+- CI runs with read-only permissions; release actions are pinned to commit SHAs.
+
+### Fixed
+- Posting to a group that needs admin approval no longer posts twice; a comment is never resent after an unclear response.
+- Auto Bot Comment remembers commented posts per bot (7 days) instead of commenting the same posts again every round.
+- Post Campaign: Stop really stops (per-run token, "Stopping…" until the loop exits); a failed media upload no longer posts text-only as a success; Pause holds before react / comment.
+- Max Power Share, Post Radar, Comment Hunter, Auto Bot Comment and bulk account actions stop on checkpoint / block / rate-limit responses and after repeated failures.
+- Waits use deadlines, so delays no longer stretch to minutes or hours in a background tab.
+- Bulk actions (friends, groups, following, liked pages, requests, posts) only process selected rows that are still visible after search / filters, keep running safely across tab switches and stop when the tool is closed.
+- The "mutual friends" request filter works in every Facebook language.
+- Expired `fb_dtsg` is refreshed and the request retried; failed session scrapes are not cached; NDJSON responses with blank lines parse.
+- Message download reports when it could not load every message; pages are deduped. Bulk downloads stop on a repeated cursor and count failed items.
+- Inbox: stopping a campaign and starting another no longer mixes their progress; the report lists every customer and is CSV-escaped.
+- Download history is merged between tabs instead of overwritten; download resume gives up after 5 tries.
+- Spin text only splits on `|` for single-line options or `{a|b}` groups, so a post containing "|" is no longer cut.
+- Modal traps focus and Esc closes only the top layer; the sidebar no longer steals focus while typing.
 
 ## [1.2.0] - 2026-12-07
 

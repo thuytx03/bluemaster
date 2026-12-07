@@ -5,14 +5,14 @@ import {
   Download,
   ExternalLink,
   Pause,
-  Play,
   Repeat,
-  Square,
   XCircle
 } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { RunControls } from "src/modules/automation/components/shared/RunControls"
+import { RunStats } from "src/modules/automation/components/shared/RunStats"
 import type {
   BotCommentLog,
   BotRunProgress,
@@ -26,7 +26,6 @@ import {
   Progress,
   Segmented,
   Spinner,
-  StatTile,
   Surface
 } from "src/modules/shared/ui"
 import { exportToCSV } from "src/utils/export.util"
@@ -68,6 +67,7 @@ export default function BotRunningView({
   countdown,
   statusMsg,
   error,
+  stopping,
   onPause,
   onResume,
   onStop,
@@ -80,6 +80,8 @@ export default function BotRunningView({
   countdown: number | null
   statusMsg: string
   error: string | null
+  /** Stop requested, loop not exited yet */
+  stopping?: boolean
   onPause: () => void
   onResume: () => void
   onStop: () => void
@@ -92,7 +94,6 @@ export default function BotRunningView({
   const isRunning = runState === "running"
   const isPaused = runState === "paused"
   const isDone = runState === "done" || runState === "idle"
-  const isActive = isRunning || isPaused
 
   // Follow the log (scroll the box only, never the whole page)
   useEffect(() => {
@@ -198,29 +199,28 @@ export default function BotRunningView({
         )}
       </Surface>
 
-      <div className="bm-grid bm-grid-cols-3 bm-gap-2">
-        <StatTile
-          size="sm"
-          tone="info"
-          icon={<Repeat size={14} />}
-          label={t("auto_comment_stat_turns_run")}
-          value={progress.current}
-        />
-        <StatTile
-          size="sm"
-          tone="success"
-          icon={<CheckCircle2 size={14} />}
-          label={t("auto_comment_stat_success")}
-          value={progress.success}
-        />
-        <StatTile
-          size="sm"
-          tone="danger"
-          icon={<XCircle size={14} />}
-          label={t("auto_comment_stat_fail")}
-          value={progress.fail}
-        />
-      </div>
+      <RunStats
+        items={[
+          {
+            tone: "info",
+            icon: <Repeat size={14} />,
+            label: t("auto_comment_stat_turns_run"),
+            value: progress.current
+          },
+          {
+            tone: "success",
+            icon: <CheckCircle2 size={14} />,
+            label: t("auto_comment_stat_success"),
+            value: progress.success
+          },
+          {
+            tone: "danger",
+            icon: <XCircle size={14} />,
+            label: t("auto_comment_stat_fail"),
+            value: progress.fail
+          }
+        ]}
+      />
 
       {error && (
         <Callout tone="danger" compact>
@@ -353,44 +353,22 @@ export default function BotRunningView({
         </div>
       )}
 
-      <div className="bm-flex bm-flex-wrap bm-items-center bm-gap-2 bm-border-t bm-border-line bm-pt-2">
-        {isRunning && (
-          <Button
-            size="sm"
-            variant="outline"
-            icon={<Pause size={14} />}
-            onClick={onPause}>
-            {t("auto_comment_pause")}
-          </Button>
-        )}
-        {isPaused && (
-          <Button
-            size="sm"
-            variant="primary"
-            icon={<Play size={14} />}
-            onClick={onResume}>
-            {t("auto_comment_resume")}
-          </Button>
-        )}
-        {isActive && (
-          <Button
-            size="sm"
-            variant="danger"
-            icon={<Square size={14} />}
-            onClick={onStop}>
-            {t("auto_comment_stop_bot")}
-          </Button>
-        )}
-        {!isActive && (
-          <Button
-            size="sm"
-            variant="outline"
-            icon={<ChevronLeft size={14} />}
-            onClick={onBack}>
-            {t("auto_comment_back_to_dashboard")}
-          </Button>
-        )}
-      </div>
+      <RunControls
+        isRunning={isRunning}
+        isPaused={isPaused}
+        stopping={stopping}
+        onPause={onPause}
+        onResume={onResume}
+        onStop={onStop}
+        onBack={onBack}
+        backIcon={<ChevronLeft size={14} />}
+        labels={{
+          pause: t("auto_comment_pause"),
+          resume: t("auto_comment_resume"),
+          stop: t("auto_comment_stop_bot"),
+          back: t("auto_comment_back_to_dashboard")
+        }}
+      />
     </div>
   )
 }

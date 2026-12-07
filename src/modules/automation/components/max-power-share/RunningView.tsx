@@ -1,16 +1,10 @@
-import {
-  CheckCircle2,
-  Download,
-  ExternalLink,
-  Pause,
-  Play,
-  RotateCcw,
-  Square,
-  XCircle
-} from "lucide-react"
+import { CheckCircle2, ExternalLink, XCircle } from "lucide-react"
 import { useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { RunControls } from "src/modules/automation/components/shared/RunControls"
+import { RunLogList } from "src/modules/automation/components/shared/RunLogList"
+import { RunStats } from "src/modules/automation/components/shared/RunStats"
 import type {
   MaxPowerShareProgress,
   MaxPowerShareRunState,
@@ -20,13 +14,10 @@ import type {
 } from "src/modules/automation/types/max-power-share.types"
 import {
   Badge,
-  Button,
   Callout,
-  EmptyState,
   Progress,
   Segmented,
   Spinner,
-  StatTile,
   Surface
 } from "src/modules/shared/ui"
 import { exportToCSV } from "src/utils/export.util"
@@ -38,6 +29,8 @@ interface Props {
   countdown: number | null
   statusMsg: string
   identityRows: SelectedIdentityRow[]
+  /** Stop requested, loop not exited yet */
+  stopping?: boolean
   onPause: () => void
   onResume: () => void
   onStop: () => void
@@ -51,6 +44,7 @@ export function RunningView({
   countdown,
   statusMsg,
   identityRows,
+  stopping,
   onPause,
   onResume,
   onStop,
@@ -68,8 +62,15 @@ export function RunningView({
   const tabLogs =
     tab === "success" ? successLogs : tab === "fail" ? failLogs : logs
 
+  // Same task order as the run: every selected group, then the timelines
+  const taskIdentities = [
+    ...identityRows.flatMap((r) => r.selectedGroups.map(() => r.identity.name)),
+    ...identityRows.filter((r) => r.shareToTimeline).map((r) => r.identity.name)
+  ]
   const currentIdentityLabel =
-    identityRows.length > 0 ? identityRows[0].identity.name : ""
+    (isDone ? undefined : taskIdentities[progress.current]) ??
+    logs[logs.length - 1]?.identityName ??
+    ""
   const pct =
     progress.total > 0
       ? Math.round((progress.current / progress.total) * 100)
@@ -173,168 +174,116 @@ export function RunningView({
         </div>
       </Surface>
 
-      <div className="bm-grid bm-grid-cols-2 bm-gap-2">
-        <StatTile
-          size="sm"
-          tone="success"
-          icon={<CheckCircle2 size={15} />}
-          label={t("max_power_share_tab_success")}
-          value={progress.success}
-        />
-        <StatTile
-          size="sm"
-          tone="danger"
-          icon={<XCircle size={15} />}
-          label={t("max_power_share_tab_fail")}
-          value={progress.fail}
-        />
-      </div>
+      <RunStats
+        items={[
+          {
+            tone: "success",
+            icon: <CheckCircle2 size={15} />,
+            label: t("max_power_share_tab_success"),
+            value: progress.success
+          },
+          {
+            tone: "danger",
+            icon: <XCircle size={15} />,
+            label: t("max_power_share_tab_fail"),
+            value: progress.fail
+          }
+        ]}
+      />
 
-      <div className="bm-flex bm-items-center bm-justify-between bm-gap-2">
-        <Segmented<ShareLogFilter>
-          size="sm"
-          value={tab}
-          onChange={setTab}
-          options={[
-            {
-              value: "all",
-              label: tabLabel(
-                t("max_power_share_tab_progress"),
-                logs.length,
-                tab === "all"
-              )
-            },
-            {
-              value: "success",
-              label: tabLabel(
-                t("max_power_share_tab_success"),
-                successLogs.length,
-                tab === "success"
-              )
-            },
-            {
-              value: "fail",
-              label: tabLabel(
-                t("max_power_share_tab_fail"),
-                failLogs.length,
-                tab === "fail"
-              )
-            }
-          ]}
-        />
-        <Button
-          size="xs"
-          variant="outline"
-          icon={<Download size={13} />}
-          onClick={handleExport}
-          disabled={tabLogs.length === 0}>
-          CSV
-        </Button>
-      </div>
-
-      <div className="bm-max-h-[360px] bm-overflow-y-auto bm-rounded-xl bm-border bm-border-line">
-        {tabLogs.length === 0 ? (
-          <EmptyState compact title={t("max_power_share_no_data")} />
-        ) : (
-          <ul className="bm-divide-y bm-divide-line">
-            {tabLogs.map((log, i) => (
-              <li
-                key={i}
-                className={
-                  log.ok ? "bm-bg-success-soft/40" : "bm-bg-danger-soft/40"
-                }>
-                <div className="bm-flex bm-items-start bm-gap-2 bm-px-2.5 bm-py-2">
-                  <span className="bm-w-5 bm-shrink-0 bm-pt-0.5 bm-text-[11px] bm-tabular-nums bm-text-fg-subtle">
-                    {i + 1}
-                  </span>
-                  {log.ok ? (
-                    <CheckCircle2
-                      size={15}
-                      className="bm-mt-0.5 bm-shrink-0 bm-text-success"
-                    />
-                  ) : (
-                    <XCircle
-                      size={15}
-                      className="bm-mt-0.5 bm-shrink-0 bm-text-danger"
-                    />
-                  )}
-                  <div className="bm-min-w-0 bm-flex-1">
-                    <div className="bm-truncate bm-text-[12.5px] bm-font-medium bm-text-fg">
-                      {log.groupName || log.groupId}
-                    </div>
-                    <div className="bm-truncate bm-text-[11px] bm-text-fg-subtle">
-                      <span className="bm-font-semibold bm-text-brand-ink">
-                        {log.identityName || "—"}
-                      </span>{" "}
-                      · {log.ts}
-                    </div>
-                    {!log.ok && (
-                      <div className="bm-break-words bm-text-[11.5px] bm-text-danger">
-                        {log.msg}
-                      </div>
-                    )}
-                  </div>
-                  {log.postUrl ? (
-                    <a
-                      href={log.postUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="bm-inline-flex bm-shrink-0 bm-items-center bm-gap-1 bm-rounded-md bm-border bm-border-brand/50 bm-px-1.5 bm-py-0.5 bm-text-[11.5px] bm-text-brand-ink hover:bm-bg-brand-soft">
-                      <ExternalLink size={11} />{" "}
-                      {t("max_power_share_button_open")}
-                    </a>
-                  ) : (
-                    <span className="bm-shrink-0 bm-text-fg-subtle">—</span>
-                  )}
-                </div>
-              </li>
-            ))}
-          </ul>
+      <RunLogList
+        logs={tabLogs}
+        isOk={(l) => l.ok}
+        showIndex
+        emptyTitle={t("max_power_share_no_data")}
+        onExport={handleExport}
+        header={
+          <Segmented<ShareLogFilter>
+            size="sm"
+            value={tab}
+            onChange={setTab}
+            options={[
+              {
+                value: "all",
+                label: tabLabel(
+                  t("max_power_share_tab_progress"),
+                  logs.length,
+                  tab === "all"
+                )
+              },
+              {
+                value: "success",
+                label: tabLabel(
+                  t("max_power_share_tab_success"),
+                  successLogs.length,
+                  tab === "success"
+                )
+              },
+              {
+                value: "fail",
+                label: tabLabel(
+                  t("max_power_share_tab_fail"),
+                  failLogs.length,
+                  tab === "fail"
+                )
+              }
+            ]}
+          />
+        }
+        renderLog={(log) => (
+          <>
+            {/* A stop-reason row has no group: its message is the title */}
+            <div className="bm-truncate bm-text-[12.5px] bm-font-medium bm-text-fg">
+              {log.groupName || log.groupId || log.msg}
+            </div>
+            <div className="bm-truncate bm-text-[11px] bm-text-fg-subtle">
+              <span className="bm-font-semibold bm-text-brand-ink">
+                {log.identityName || "—"}
+              </span>{" "}
+              · {log.ts}
+            </div>
+            {!log.ok && (log.groupName || log.groupId) && (
+              <div className="bm-break-words bm-text-[11.5px] bm-text-danger">
+                {log.msg}
+              </div>
+            )}
+          </>
         )}
-      </div>
+        renderAside={(log) =>
+          log.postUrl ? (
+            <a
+              href={log.postUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="bm-inline-flex bm-shrink-0 bm-items-center bm-gap-1 bm-rounded-md bm-border bm-border-brand/50 bm-px-1.5 bm-py-0.5 bm-text-[11.5px] bm-text-brand-ink hover:bm-bg-brand-soft">
+              <ExternalLink size={11} /> {t("max_power_share_button_open")}
+            </a>
+          ) : (
+            <span className="bm-shrink-0 bm-text-fg-subtle">—</span>
+          )
+        }
+      />
 
       <Callout tone="info" compact>
         {t("max_power_share_pending_review_notice")}
       </Callout>
 
-      <div className="bm-sticky bm-bottom-0 bm-flex bm-flex-wrap bm-items-center bm-gap-2 bm-border-t bm-border-line bm-bg-surface bm-py-2.5">
-        {isRunning && (
-          <Button
-            size="sm"
-            variant="outline"
-            icon={<Pause size={14} />}
-            onClick={onPause}>
-            {t("max_power_share_button_pause")}
-          </Button>
-        )}
-        {isPaused && (
-          <Button
-            size="sm"
-            variant="outline"
-            icon={<Play size={14} />}
-            onClick={onResume}>
-            {t("max_power_share_button_resume")}
-          </Button>
-        )}
-        {!isDone && (
-          <Button
-            size="sm"
-            variant="danger"
-            icon={<Square size={14} />}
-            onClick={onStop}>
-            {t("max_power_share_button_finish")}
-          </Button>
-        )}
-        {isDone && (
-          <Button
-            size="sm"
-            variant="outline"
-            icon={<RotateCcw size={14} />}
-            onClick={onReset}>
-            {t("max_power_share_button_reset")}
-          </Button>
-        )}
-      </div>
+      <RunControls
+        sticky
+        isRunning={isRunning}
+        isPaused={isPaused}
+        stopping={stopping}
+        onPause={onPause}
+        onResume={onResume}
+        onStop={onStop}
+        onBack={onReset}
+        labels={{
+          pause: t("max_power_share_button_pause"),
+          resume: t("max_power_share_button_resume"),
+          stop: t("max_power_share_button_finish"),
+          back: t("max_power_share_button_reset")
+        }}
+      />
     </div>
   )
 }

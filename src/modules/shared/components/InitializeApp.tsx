@@ -20,7 +20,7 @@ import { chromeUtils } from "src/utils/chrome.util"
 
 const InitializeApp: FC<PropsWithChildren> = ({ children }) => {
   const { t } = useTranslation()
-  const { updateAccountData, authenticate } = useAuthStore()
+  const { updateAccountData, authenticate, logout } = useAuthStore()
   const { extensionState, setExtensionState } = useExtensionState()
   const hydrateDownloadHistory = useDownloadProcesses((s) => s.hydrate)
   const [isInitialized, setIsInitialized] = useState(true)
@@ -103,6 +103,8 @@ const InitializeApp: FC<PropsWithChildren> = ({ children }) => {
           await authenticate(ESocialProvider.FACEBOOK)
         } catch (e) {
           console.warn("Facebook auto-authenticate failed:", e)
+          // the saved account is not the one logged in: never act as it
+          if (saved) await logout(ESocialProvider.FACEBOOK).catch(() => {})
         }
       } else {
         // same account: refresh fb_dtsg / name / avatar in the background, keep the saved one on failure

@@ -5,7 +5,6 @@ export interface IAccountData {
   name: string
   username: string
   avatar: string
-  cookies: string
 }
 
 export interface IFacebookAccount extends IAccountData {

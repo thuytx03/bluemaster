@@ -7,6 +7,7 @@ import {
   fetchInvitableFriends,
   peekInvitableFriends
 } from "src/modules/automation/services/page-inviter.service"
+import { useShowMore } from "src/modules/automation/components/shared/useShowMore"
 import type {
   InviteCandidate,
   InviteTargetPage
@@ -98,6 +99,8 @@ export function FriendPicker({ pages, value, disabled, onChange, onLoaded }: Pro
     return (friends ?? []).filter((f) => !q || normalizeForSearch(f.name).includes(q) || f.id.includes(q))
   }, [friends, query])
 
+  const { visible, more } = useShowMore(shown)
+
   const shownSelected = shown.filter((f) => selected.has(f.id)).length
   const allShownSelected = shown.length > 0 && shownSelected === shown.length
 
@@ -165,7 +168,7 @@ export function FriendPicker({ pages, value, disabled, onChange, onLoaded }: Pro
             </Button>
           </div>
           <ul className="bm-max-h-[280px] bm-overflow-y-auto">
-            {shown.map((f) => {
+            {visible.map((f) => {
               const on = selected.has(f.id)
               return (
                 <li key={f.id}>
@@ -192,6 +195,7 @@ export function FriendPicker({ pages, value, disabled, onChange, onLoaded }: Pro
                 {friends.length ? t("page_inviter_picker_no_match") : t("page_inviter_reason_exhausted")}
               </li>
             )}
+            {more && <li>{more}</li>}
           </ul>
         </>
       )}

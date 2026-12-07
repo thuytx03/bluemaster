@@ -3,6 +3,7 @@ import { useEffect, useMemo, useState } from "react"
 import { useTranslation } from "react-i18next"
 
 import { normalizeForSearch } from "src/configs/tools.config"
+import { usePagedRows } from "src/modules/automation/components/shared/usePagedRows"
 import type {
   SyncedGroup,
   SyncedIdentity
@@ -53,6 +54,8 @@ export function GroupSettingsDialog({
       (g) => norm(g.groupName).includes(q) || g.groupId.includes(raw)
     )
   }, [allGroups, search])
+
+  const { rows, pager } = usePagedRows(filtered)
 
   const allFilteredSelected =
     filtered.length > 0 && filtered.every((g) => checked.has(g.groupId))
@@ -129,7 +132,7 @@ export function GroupSettingsDialog({
         {filtered.length === 0 ? (
           <EmptyState compact title={t("max_power_share_no_groups")} />
         ) : (
-          filtered.map((g) => (
+          rows.map((g) => (
             <div
               key={g.groupId}
               role="button"
@@ -184,6 +187,7 @@ export function GroupSettingsDialog({
           ))
         )}
       </div>
+      {pager}
     </Modal>
   )
 }

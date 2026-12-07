@@ -1,4 +1,4 @@
-export const rules = [
+const baseRules = [
     {
       id: 1,
       priority: 1,
@@ -151,3 +151,34 @@ export const rules = [
       }
     }
 ]
+
+/**
+ * Header rewrites must only apply to Bluemaster's own requests, never to a
+ * credentialed request some other website sends to facebook.com (that would
+ * defeat Facebook's Origin / Sec-Fetch-Site CSRF checks). Each rule is
+ * therefore registered twice:
+ * - initiated by a facebook.com / messenger.com page (the sidebar and other
+ *   content scripts fetch with the page's origin), ids as listed above;
+ * - sent by the service worker (bgFetch / relays have no tab), ids + 100.
+ */
+const SW_RULE_ID_OFFSET = 100
+
+export const rules: chrome.declarativeNetRequest.Rule[] = baseRules.flatMap(
+  (rule) => {
+    const base = rule as unknown as chrome.declarativeNetRequest.Rule
+    return [
+      {
+        ...base,
+        condition: {
+          ...base.condition,
+          initiatorDomains: ["facebook.com", "messenger.com"]
+        }
+      },
+      {
+        ...base,
+        id: base.id + SW_RULE_ID_OFFSET,
+        condition: { ...base.condition, tabIds: [chrome.tabs.TAB_ID_NONE] }
+      }
+    ]
+  }
+)

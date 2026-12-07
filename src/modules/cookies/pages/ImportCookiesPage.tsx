@@ -44,10 +44,11 @@ const ImportCookiesPage = () => {
           let topLevelUrl = ""
           let isJsonMode = false
 
-          // 1. Thử parse dạng JSON trước
-          if (rawData.startsWith("bm-[") || rawData.startsWith("{")) {
+          // 1. Thử parse dạng JSON trước (mảng hoặc object; chấp nhận tiền tố "bm-" cũ trước mảng)
+          const jsonData = rawData.startsWith("bm-[") ? rawData.slice(3) : rawData
+          if (jsonData.startsWith("[") || jsonData.startsWith("{")) {
             try {
-              const parsed = JSON.parse(rawData)
+              const parsed = JSON.parse(jsonData)
               isJsonMode = true
               if (Array.isArray(parsed)) {
                 cookiesToImport = parsed

@@ -33,14 +33,11 @@ export async function fetchLikedPages({
   uid,
   cursor = null,
   initialList = [],
-  statusLabel,
   onProgress
 }: {
   uid: string
   cursor?: string | null
   initialList?: LikedPage[]
-  /** Status label assigned to each page (translated by the caller). */
-  statusLabel: string
   onProgress?: (list: LikedPage[], progress: LikedPagesProgress) => void
 }): Promise<LikedPagesFetchResult> {
   let currentCursor: string | null = cursor
@@ -84,7 +81,7 @@ export async function fetchLikedPages({
         url: node.url || `https://facebook.com/${node.id}`,
         category: node.category_name || "",
         is_verified: !!node.is_verified,
-        status: statusLabel
+        status: "liked"
       }
     })
 

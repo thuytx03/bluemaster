@@ -34,6 +34,8 @@ interface ConfirmState {
   storyId?: string
   name?: string
   ids?: string[]
+  /** Selected posts left out because the current search/filters hide them */
+  hiddenCount?: number
 }
 
 const removeFromSet = (prev: Set<string>, id: string) => {
@@ -74,14 +76,32 @@ export function PostsTab({ posts, state, hasNextPage, endCursor, load, runAction
 
   useEffect(() => {
     setCurrentPage(1)
+    // A selection made under other filters must not reach posts the user can no longer see
+    setSelectedIds(new Set())
   }, [searchQuery, pageSize, filterType, filterPrivacy, dateRange])
 
+  // Stop a running bulk loop when the panel goes away
+  useEffect(
+    () => () => {
+      bulkStopRef.current = true
+    },
+    []
+  )
+
+  /** Selected, not yet processed, and still matching the current search/filters */
+  const bulkTargets = useMemo(
+    () => filteredPosts.map((p) => p.storyId).filter((id) => selectedIds.has(id) && !processedIds.has(id)),
+    [filteredPosts, selectedIds, processedIds]
+  )
+
+  const visibleSelectableIds = paginatedPosts.filter((p) => !processedIds.has(p.storyId)).map((p) => p.storyId)
+  const allVisibleSelected = visibleSelectableIds.length > 0 && visibleSelectableIds.every((id) => selectedIds.has(id))
+
   const toggleSelectAll = () => {
-    if (selectedIds.size === paginatedPosts.length && paginatedPosts.length > 0) {
-      setSelectedIds(new Set())
-    } else {
-      setSelectedIds(new Set(paginatedPosts.map((p) => p.storyId)))
-    }
+    const next = new Set(selectedIds)
+    if (allVisibleSelected) visibleSelectableIds.forEach((id) => next.delete(id))
+    else visibleSelectableIds.forEach((id) => next.add(id))
+    setSelectedIds(next)
   }
 
   const toggleSelectOne = (storyId: string) => {
@@ -117,9 +137,9 @@ export function PostsTab({ posts, state, hasNextPage, endCursor, load, runAction
 
   // ---- Bulk action ----
   const handleBulkAction = (type: PostAction) => {
-    const targets = Array.from(selectedIds).filter((id) => !processedIds.has(id))
-    if (targets.length === 0) return
-    setConfirmAction({ type, ids: targets })
+    if (bulkTargets.length === 0) return
+    const hiddenCount = Array.from(selectedIds).filter((id) => !processedIds.has(id)).length - bulkTargets.length
+    setConfirmAction({ type, ids: bulkTargets, hiddenCount })
   }
 
   const executeBulkAction = async (type: PostAction, ids: string[]) => {
@@ -159,8 +179,7 @@ export function PostsTab({ posts, state, hasNextPage, endCursor, load, runAction
     }
   }
 
-  const selectableCount = paginatedPosts.filter((p) => !processedIds.has(p.storyId)).length
-  const selectedCount = Array.from(selectedIds).filter((id) => !processedIds.has(id)).length
+  const selectedCount = bulkTargets.length
   const hasActiveFilters = filterType !== "all" || filterPrivacy !== "all" || !!dateRange?.[0] || !!dateRange?.[1]
 
   const clearFilters = () => {
@@ -176,6 +195,11 @@ export function PostsTab({ posts, state, hasNextPage, endCursor, load, runAction
       {confirmType === "hide" && <p>{t("posts_confirm_desc_hide")}</p>}
       {confirmType === "archive" && <p>{t("posts_confirm_desc_archive")}</p>}
       {confirmType === "trash" && <p>{t("posts_confirm_desc_trash")}</p>}
+      {!!confirmAction?.hiddenCount && (
+        <p className="bm-text-[11.5px] bm-text-fg-muted">
+          {t("posts_confirm_hidden_selected", { count: confirmAction.hiddenCount })}
+        </p>
+      )}
       {confirmAction?.name && <p className="bm-truncate bm-text-[11.5px] bm-italic bm-text-fg-subtle">"{confirmAction.name}"</p>}
     </div>
   )
@@ -303,7 +327,7 @@ export function PostsTab({ posts, state, hasNextPage, endCursor, load, runAction
               <th className={cn(TH, "bm-w-8 bm-text-center")}>
                 <Checkbox
                   size="sm"
-                  checked={selectableCount > 0 && selectedCount === selectableCount}
+                  checked={allVisibleSelected}
                   onChange={toggleSelectAll}
                 />
               </th>

@@ -86,7 +86,7 @@ export const useFriendRequests = () => {
                 setError(err instanceof Error ? err.message : 'An error occurred');
             }
         },
-        [friendRequests],
+        [friendRequests, t],
     );
 
     const removeRequestLocally = (uid: string, id: string) => {

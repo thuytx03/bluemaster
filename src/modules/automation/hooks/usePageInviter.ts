@@ -272,6 +272,9 @@ export function usePageInviter() {
 
         while (!token.aborted) {
           if (!(await waitIfPaused())) break
+          // another tab may have invited with this account meanwhile: the cap is shared
+          if (safety.dailyCap > 0) today = await getTodayCount(uid)
+          if (token.aborted) break
           if (safety.dailyCap > 0 && today >= safety.dailyCap) {
             reason = "daily_cap"
             break

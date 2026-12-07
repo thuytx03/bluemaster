@@ -8,6 +8,10 @@ import {
   reactPost,
   uploadCommentImage
 } from "src/modules/automation/services/auto-bot-comment.service"
+import {
+  getProcessedPosts,
+  markPostProcessed
+} from "src/modules/automation/services/auto-bot-comment-storage.service"
 import type {
   BotCommentConfig,
   BotCommentLog,
@@ -18,7 +22,14 @@ import {
   nowTs,
   previewText
 } from "src/modules/automation/utils/auto-bot-comment.util"
+import {
+  errorMessage,
+  isAttachmentError,
+  isBlockedMessage
+} from "src/modules/automation/utils/fb-errors.util"
 import { useFacebook } from "src/modules/facebook/hooks/useFacebookSession"
+import { randomInt } from "src/utils/common.util"
+import { waitWhilePaused, waitWithCountdown } from "src/utils/run-control.util"
 import { spinBraces } from "src/utils/spin-text.util"
 
 type LogInput = Omit<BotCommentLog, "id" | "ts">
@@ -31,6 +42,11 @@ const EMPTY_PROGRESS: BotRunProgress = {
 }
 const EMPTY_FEED_PAUSE_MS = 3000
 
+/** Run controller of one bot run; a new run / reset gets a new token so a stale loop never keeps running */
+interface RunToken {
+  aborted: boolean
+}
+
 /** The bot runner: picks a group, a fresh post, a template and comments, forever until stopped. */
 export function useAutoBotComment() {
   const { t } = useTranslation()
@@ -42,20 +58,15 @@ export function useAutoBotComment() {
   const [logs, setLogs] = useState<BotCommentLog[]>([])
   const [countdown, setCountdown] = useState<number | null>(null)
   const [statusMsg, setStatusMsg] = useState("")
+  /** Stop was pressed and the current step (a request in flight) is still finishing */
+  const [stopping, setStopping] = useState(false)
 
   const pausedRef = useRef(false)
-  const abortRef = useRef(false)
-  /** Bumped on every run / reset so a stale loop never keeps running */
-  const runIdRef = useRef(0)
+  const runRef = useRef<RunToken>({ aborted: true })
   const logIdRef = useRef(0)
 
-  useEffect(
-    () => () => {
-      abortRef.current = true
-      runIdRef.current++
-    },
-    []
-  )
+  // Leaving the tool stops the bot
+  useEffect(() => () => void (runRef.current.aborted = true), [])
 
   const addLog = useCallback((entry: LogInput): number => {
     const id = ++logIdRef.current
@@ -69,91 +80,65 @@ export function useAutoBotComment() {
 
   const run = useCallback(
     async (config: BotCommentConfig) => {
-      const myRun = ++runIdRef.current
-      const aborted = () => abortRef.current || runIdRef.current !== myRun
+      runRef.current.aborted = true
+      const token: RunToken = { aborted: false }
+      runRef.current = token
+      const aborted = () => token.aborted
+      /** false once reset / a newer run replaced this run: it must not write into their UI */
+      const live = () => runRef.current === token
       // Logs of a stale loop (after reset / a newer run) are dropped
-      const log = (entry: LogInput): number =>
-        runIdRef.current === myRun ? addLog(entry) : -1
+      const log = (entry: LogInput): number => (live() ? addLog(entry) : -1)
+      const fail = (msg: string) => {
+        token.aborted = true
+        if (!live()) return
+        setError(msg)
+        setRunState("error")
+      }
 
-      if (!profile?.uid || !profile?.fb_dtsg) {
-        setError(t("auto_comment_error_not_logged_in"))
-        setRunState("error")
-        return
-      }
-      if (!config.groups.length) {
-        setError(t("auto_comment_error_select_group"))
-        setRunState("error")
-        return
-      }
-      if (!config.templates.length) {
-        setError(t("auto_comment_error_select_content"))
-        setRunState("error")
-        return
-      }
+      if (!profile?.uid || !profile?.fb_dtsg) return fail(t("auto_comment_error_not_logged_in"))
+      if (!config.groups.length) return fail(t("auto_comment_error_select_group"))
+      if (!config.templates.length) return fail(t("auto_comment_error_select_content"))
 
       const accessToken = await getAdsAccessTokenCached()
-      if (!accessToken) {
-        setError(t("auto_comment_error_access_token"))
-        setRunState("error")
-        return
-      }
+      if (!accessToken) return fail(t("auto_comment_error_access_token"))
+      if (token.aborted) return
 
+      const signals = { isAborted: aborted, isPaused: () => pausedRef.current }
+      const waitIfPaused = () => waitWhilePaused(signals)
+
+      /** Visible countdown in a log line (deadline based, pause aware; see waitWithCountdown) */
       const sleepWithCountdown = async (
         ms: number,
         label: string,
         opts?: { isChild?: boolean; cycleIndex?: number }
       ): Promise<boolean> => {
-        const totalSec = Math.ceil(ms / 1000)
         const logId = log({
           kind: "system",
           msg: t("auto_comment_log_countdown_remaining", {
             label,
-            seconds: totalSec
+            seconds: Math.ceil(ms / 1000)
           }),
           isChild: opts?.isChild,
           cycleIndex: opts?.cycleIndex
         })
-        for (let s = totalSec; s >= 0; s--) {
-          while (pausedRef.current && !aborted()) {
-            setCountdown(null)
+        const cont = await waitWithCountdown(ms, signals, (left) => {
+          if (!live()) return
+          setCountdown(left)
+          if (left !== null)
+            updateLog(logId, t("auto_comment_log_countdown_remaining", { label, seconds: left }))
+          else if (pausedRef.current && !token.aborted)
             updateLog(logId, t("auto_comment_log_countdown_paused", { label }))
-            await new Promise((r) => setTimeout(r, 200))
-          }
-          if (aborted()) {
-            setCountdown(null)
-            updateLog(logId, t("auto_comment_log_countdown_stopped", { label }))
-            return false
-          }
-          setCountdown(s)
-          updateLog(
-            logId,
-            t("auto_comment_log_countdown_remaining", { label, seconds: s })
-          )
-          if (s === 0) break
-          await new Promise((r) => setTimeout(r, 1000))
-        }
-        setCountdown(null)
-        return true
+        })
+        if (!cont && live()) updateLog(logId, t("auto_comment_log_countdown_stopped", { label }))
+        return cont
       }
 
       /** Silent wait that honours pause / stop; false when stopped. */
-      const pauseBriefly = async (ms: number): Promise<boolean> => {
-        for (let waited = 0; waited < ms && !aborted(); waited += 200) {
-          await new Promise((r) => setTimeout(r, 200))
-        }
-        return waitIfPaused()
-      }
-
-      const waitIfPaused = async (): Promise<boolean> => {
-        while (pausedRef.current && !aborted()) {
-          await new Promise((r) => setTimeout(r, 200))
-        }
-        return !aborted()
-      }
+      const pauseBriefly = (ms: number) => waitWithCountdown(ms, signals)
 
       pausedRef.current = false
-      abortRef.current = false
       setRunState("running")
+      setStopping(false)
       setError(null)
       setLogs([])
       setStatusMsg("")
@@ -176,14 +161,18 @@ export function useAutoBotComment() {
       let cycleIndex = 0
       let groupPtr = 0
       let success = 0
-      let fail = 0
+      let failCount = 0
       let consecutiveErrors = 0
-      const processedKeys = new Set<string>()
+      /** Groups in a row that had no post this bot has not handled yet */
+      let emptyStreak = 0
+      // Posts this bot already handled (kept across runs for a while): never commented twice
+      const botKey = config.botId != null ? String(config.botId) : `uid:${profile.uid}`
+      const processedKeys = await getProcessedPosts(botKey)
       const failedGroups = new Set<string>()
       const emptyLabel = t("auto_comment_log_empty_placeholder")
 
       const shuffled = [...config.groups].sort(() => Math.random() - 0.5)
-      setProgress({ current: 0, total: shuffled.length, success: 0, fail: 0 })
+      if (live()) setProgress({ current: 0, total: shuffled.length, success: 0, fail: 0 })
 
       const stopForErrors = () => {
         log({
@@ -194,8 +183,27 @@ export function useAutoBotComment() {
           isRoot: false
         })
       }
+      const stopForBlock = (reason: string) => {
+        log({
+          kind: "error",
+          msg: t("auto_comment_log_stopped_blocked", { error: reason }),
+          isRoot: false
+        })
+      }
+      /** The regular wait between turns */
+      const turnDelay = (cycleN: number) => {
+        const lo = Math.max(5, config.delayMin)
+        const hi = Math.max(lo, config.delayMax)
+        const delaySec = randomInt(lo, hi)
+        if (live()) setStatusMsg(t("auto_comment_status_waiting", { seconds: delaySec }))
+        return sleepWithCountdown(
+          delaySec * 1000,
+          t("auto_comment_countdown_next_turn_label"),
+          { isChild: true, cycleIndex: cycleN }
+        )
+      }
 
-      while (!aborted()) {
+      while (!token.aborted) {
         if (!(await waitIfPaused())) break
 
         // "Skip failed groups": move past groups where commenting already failed
@@ -230,35 +238,57 @@ export function useAutoBotComment() {
           ...groupInfo,
           isRoot: true
         })
-        setStatusMsg(
-          t("auto_comment_status_fetching_posts", {
-            cycle: cycleN,
-            groupName: group.groupName
-          })
-        )
+        if (live())
+          setStatusMsg(
+            t("auto_comment_status_fetching_posts", {
+              cycle: cycleN,
+              groupName: group.groupName
+            })
+          )
 
-        const posts = await fetchFreshGroupPosts(group.groupId, processedKeys)
-        if (aborted()) break
-
-        if (!posts.length) {
+        let posts: Awaited<ReturnType<typeof fetchFreshGroupPosts>>
+        try {
+          posts = await fetchFreshGroupPosts(group.groupId, processedKeys)
+        } catch (e) {
+          if (token.aborted) break
+          const msg = errorMessage(e, t("auto_comment_error_unknown"))
           log({
             kind: "error",
+            msg: t("auto_comment_log_fetch_failed", { error: msg }),
+            ...groupInfo,
+            isChild: true
+          })
+          if (isBlockedMessage(msg)) {
+            stopForBlock(msg)
+            break
+          }
+          consecutiveErrors++
+          if (config.skipAfterErrors > 0 && consecutiveErrors >= config.skipAfterErrors) {
+            stopForErrors()
+            break
+          }
+          if (!(await turnDelay(cycleN))) break
+          continue
+        }
+        if (token.aborted) break
+
+        if (!posts.length) {
+          // Nothing new in this group: skip the turn (not an error)
+          log({
+            kind: "info",
             msg: t("auto_comment_log_no_posts"),
             ...groupInfo,
             isChild: true
           })
-          consecutiveErrors++
-          if (
-            config.skipAfterErrors > 0 &&
-            consecutiveErrors >= config.skipAfterErrors
-          ) {
-            stopForErrors()
-            break
-          }
-          // Source looped straight to the next group: a short pause avoids hammering the feed API
-          if (!(await pauseBriefly(EMPTY_FEED_PAUSE_MS))) break
+          emptyStreak++
+          // Every group came back empty: wait a regular delay instead of hammering the feed API
+          if (emptyStreak >= shuffled.length) {
+            emptyStreak = 0
+            if (!(await turnDelay(cycleN))) break
+          } else if (!(await pauseBriefly(EMPTY_FEED_PAUSE_MS))) break
           continue
         }
+        emptyStreak = 0
 
         log({
           kind: "info",
@@ -268,7 +298,10 @@ export function useAutoBotComment() {
         })
 
         const post = posts[Math.floor(Math.random() * posts.length)]
-        processedKeys.add(`${group.groupId}_${post.postId}`)
+        const postKey = `${group.groupId}_${post.postId}`
+        // Recorded before commenting: a post is never commented twice, even when the result is unclear
+        processedKeys.add(postKey)
+        await markPostProcessed(botKey, postKey).catch(() => undefined)
         const purl = `https://www.facebook.com/groups/${group.groupId}/posts/${post.postId}/`
         const msgPreview = post.message
           ? previewText(post.message, emptyLabel)
@@ -285,13 +318,14 @@ export function useAutoBotComment() {
           permalink: purl,
           isChild: true
         })
-        setStatusMsg(
-          t("auto_comment_status_commenting", {
-            cycle: cycleN,
-            postId: post.postId,
-            groupName: group.groupName
-          })
-        )
+        if (live())
+          setStatusMsg(
+            t("auto_comment_status_commenting", {
+              cycle: cycleN,
+              postId: post.postId,
+              groupName: group.groupName
+            })
+          )
 
         // Identities rotate per turn
         const identity = config.identities.length
@@ -327,6 +361,8 @@ export function useAutoBotComment() {
             })
           }
         }
+        // Stop / pause pressed during the upload: nothing was sent yet
+        if (!(await waitIfPaused())) break
 
         const text = spinBraces(tpl.content)
         const commentPrev = previewText(text, emptyLabel, 40)
@@ -351,9 +387,10 @@ export function useAutoBotComment() {
           await commentOnPost(post.postId, group.groupId, text, photoId, pageId)
           ok = true
         } catch (e) {
-          commentErr =
-            e instanceof Error ? e.message : t("auto_comment_error_unknown")
-          if (photoId) {
+          commentErr = errorMessage(e, t("auto_comment_error_unknown"))
+          // Only an error that clearly blames the image is retried without it:
+          // any other failure may have posted the comment, and a retry would duplicate it
+          if (photoId && isAttachmentError(e) && !token.aborted) {
             try {
               log({
                 kind: "info",
@@ -371,12 +408,12 @@ export function useAutoBotComment() {
               ok = true
               commentErr = ""
             } catch (e2) {
-              commentErr = e2 instanceof Error ? e2.message : commentErr
+              commentErr = errorMessage(e2, commentErr)
             }
           }
         }
 
-        if (ok && config.likePost) {
+        if (ok && config.likePost && !token.aborted) {
           try {
             await reactPost(post.postId, group.groupId)
             log({
@@ -409,7 +446,7 @@ export function useAutoBotComment() {
             ...resultInfo
           })
         } else {
-          fail++
+          failCount++
           consecutiveErrors++
           if (config.skipFailedGroups) failedGroups.add(group.groupId)
           log({
@@ -422,13 +459,18 @@ export function useAutoBotComment() {
           })
         }
 
-        setProgress({
-          current: cycleIndex,
-          total: shuffled.length,
-          success,
-          fail
-        })
+        if (live())
+          setProgress({
+            current: cycleIndex,
+            total: shuffled.length,
+            success,
+            fail: failCount
+          })
 
+        if (!ok && isBlockedMessage(commentErr)) {
+          stopForBlock(commentErr)
+          break
+        }
         if (
           config.skipAfterErrors > 0 &&
           consecutiveErrors >= config.skipAfterErrors
@@ -436,15 +478,17 @@ export function useAutoBotComment() {
           stopForErrors()
           break
         }
+        if (token.aborted) break
 
         // Delay / batch rest
         if (config.batchCount > 0 && cycleIndex % config.batchCount === 0) {
           const restMs = config.batchRestMinutes * 60 * 1000
-          setStatusMsg(
-            t("auto_comment_status_resting", {
-              minutes: config.batchRestMinutes
-            })
-          )
+          if (live())
+            setStatusMsg(
+              t("auto_comment_status_resting", {
+                minutes: config.batchRestMinutes
+              })
+            )
           const cont = await sleepWithCountdown(
             restMs,
             t("auto_comment_countdown_batch_rest_label", {
@@ -453,21 +497,9 @@ export function useAutoBotComment() {
             })
           )
           if (!cont) break
-        } else {
-          const lo = Math.max(5, config.delayMin)
-          const hi = Math.max(lo, config.delayMax)
-          const delaySec = lo + Math.floor(Math.random() * (hi - lo + 1))
-          setStatusMsg(t("auto_comment_status_waiting", { seconds: delaySec }))
-          const cont = await sleepWithCountdown(
-            delaySec * 1000,
-            t("auto_comment_countdown_next_turn_label"),
-            { isChild: true, cycleIndex: cycleN }
-          )
-          if (!cont) break
-        }
+        } else if (!(await turnDelay(cycleN))) break
 
         if (cycleIndex % shuffled.length === 0) {
-          processedKeys.clear()
           log({
             kind: "system",
             msg: t("auto_comment_log_round_completed", {
@@ -479,16 +511,19 @@ export function useAutoBotComment() {
       }
 
       // A newer run / reset owns the state now
-      if (runIdRef.current !== myRun) return
-      const reason = abortRef.current
+      if (!live()) return
+      const reason = token.aborted
         ? t("auto_comment_log_reason_stopped")
         : t("auto_comment_log_reason_completed")
       log({
         kind: "system",
-        msg: t("auto_comment_log_runner_finished", { reason, success, fail }),
+        msg: t("auto_comment_log_runner_finished", { reason, success, fail: failCount }),
         isRoot: false
       })
-      setRunState(abortRef.current ? "idle" : "done")
+      setRunState(token.aborted ? "idle" : "done")
+      // finished: a later Stop has nothing to wait for
+      token.aborted = true
+      setStopping(false)
       setStatusMsg("")
       setCountdown(null)
     },
@@ -503,18 +538,23 @@ export function useAutoBotComment() {
     pausedRef.current = false
     setRunState("running")
   }, [])
+  /** The loop finishes its current request, then sets runState "idle"; `stopping` is true meanwhile */
   const stop = useCallback(() => {
-    abortRef.current = true
+    if (runRef.current.aborted) return
+    runRef.current.aborted = true
     pausedRef.current = false
-    setRunState("idle")
+    setStopping(true)
+    setRunState("running")
     setCountdown(null)
     setStatusMsg("")
   }, [])
   const reset = useCallback(() => {
-    runIdRef.current++
-    abortRef.current = false
+    runRef.current.aborted = true
+    // detach the old run: whatever it still finishes no longer reaches this screen
+    runRef.current = { aborted: true }
     pausedRef.current = false
     setRunState("idle")
+    setStopping(false)
     setError(null)
     setLogs([])
     setProgress(EMPTY_PROGRESS)
@@ -524,6 +564,7 @@ export function useAutoBotComment() {
 
   return {
     runState,
+    stopping,
     error,
     progress,
     logs,

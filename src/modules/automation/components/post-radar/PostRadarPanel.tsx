@@ -2,7 +2,10 @@ import { useCallback, useState } from "react"
 import { useTranslation } from "react-i18next"
 import { toast } from "sonner"
 
-import PostRadarLeech from "src/modules/automation/components/post-radar/PostRadarLeech"
+import PostRadarLeech, {
+  DEFAULT_LEECH_SETTINGS,
+  type LeechSettings
+} from "src/modules/automation/components/post-radar/PostRadarLeech"
 import PostRadarRunning from "src/modules/automation/components/post-radar/PostRadarRunning"
 import PostRadarScanner from "src/modules/automation/components/post-radar/PostRadarScanner"
 import { usePostRadar } from "src/modules/automation/hooks/usePostRadar"
@@ -19,6 +22,10 @@ export default function PostRadarPanel() {
   const { selected, state, run } = scanner
 
   const [view, setView] = useState<"scanner" | "leech" | "running">("scanner")
+  // Step 2 choices live here so they survive leaving and re-entering step 2
+  const [leechSettings, setLeechSettings] = useState<LeechSettings>(
+    DEFAULT_LEECH_SETTINGS
+  )
 
   const handleLeech = () => {
     if (!selected.size) {
@@ -48,6 +55,8 @@ export default function PostRadarPanel() {
       {view === "leech" && (
         <PostRadarLeech
           scanner={scanner}
+          settings={leechSettings}
+          onSettingsChange={setLeechSettings}
           onBack={() => setView("scanner")}
           onStartRun={handleStartRun}
         />

@@ -1,5 +1,6 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { deepFind, fetchGraphQl, getRouteDefinition, parseSafe } from 'src/modules/facebook/services/fb-graphql.service';
+import { nextPageCursor, pagePause } from 'src/modules/account/services/paging.util';
 import type {
     FetchFollowingsResult,
     Follower,
@@ -73,7 +74,7 @@ export async function getCollectionId(userId: string, tabKey: string, parent?: s
 
 // ==================== FOLLOWING LIST ====================
 
-function mapFollowerEdge(edge: FollowerEdge, statusLabel: string): Follower {
+function mapFollowerEdge(edge: FollowerEdge): Follower {
     const node = edge.node;
     const userNode = node?.node;
     const is_page = !node?.subtitle_text?.text;
@@ -85,7 +86,7 @@ function mapFollowerEdge(edge: FollowerEdge, statusLabel: string): Follower {
         description: node?.subtitle_text?.text || node?.bio_text || '',
         type: is_page ? 'Page' : userNode?.__typename || userNode?.typename || node?.typename || node?.type || 'User',
         friends: node?.mutual_friends?.count?.toString() || '-',
-        status: statusLabel,
+        status: 'following',
     };
 }
 
@@ -97,17 +98,16 @@ export async function fetchFollowings({
     collectionId,
     cursor = null,
     initial = [],
-    statusLabel,
     onPage,
 }: {
     collectionId: string;
     cursor?: string | null;
     initial?: Follower[];
-    statusLabel: string;
     onPage?: (items: Follower[], pageInfo: FollowingPageInfo) => void;
 }): Promise<FetchFollowingsResult> {
     let currentCursor: string | null = cursor;
     let accList: Follower[] = initial;
+    const seenCursors = new Set<string>(cursor ? [cursor] : []);
 
     while (true) {
         const res = await fetchGraphQl({
@@ -137,12 +137,14 @@ export async function fetchFollowings({
         const edges: FollowerEdge[] = pageItems.edges ?? [];
         const pageInfo = pageItems.page_info;
 
-        const updatedList = [...accList, ...edges.map((edge) => mapFollowerEdge(edge, statusLabel))];
+        const updatedList = [...accList, ...edges.map(mapFollowerEdge)];
 
-        if (pageInfo?.has_next_page && pageInfo?.end_cursor) {
-            onPage?.(updatedList, { hasNextPage: true, endCursor: pageInfo.end_cursor });
-            currentCursor = pageInfo.end_cursor;
+        const nextCursor = nextPageCursor(pageInfo, seenCursors, edges.length);
+        if (nextCursor) {
+            onPage?.(updatedList, { hasNextPage: true, endCursor: nextCursor });
+            currentCursor = nextCursor;
             accList = updatedList;
+            await pagePause();
         } else {
             onPage?.(updatedList, { hasNextPage: false, endCursor: null });
             return { items: updatedList, completed: true };

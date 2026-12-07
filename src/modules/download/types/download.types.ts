@@ -75,6 +75,8 @@ export interface IBulkDownloadProcess {
   downloadType: TFacebookDownloadAllType
   totalDownloadedItems: number
   skippedItems: number
+  /** Items whose download failed; a run with failures ends as FAILED */
+  failedItems?: number
   filterRangeDate: string | null
   status: TProcessStatus
   retryPayload?: IBulkRetryPayload
@@ -89,6 +91,8 @@ export interface ISingleDownloadProcess {
   /** 0 when unknown */
   totalItems: number
   totalDownloadedItems: number
+  /** Items whose download failed; a run with failures ends as FAILED */
+  failedItems?: number
   status: TProcessStatus
   /** Save mode used when the process was created (reused on retry) */
   saveMode?: TSaveMode

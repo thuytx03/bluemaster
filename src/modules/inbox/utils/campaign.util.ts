@@ -90,6 +90,7 @@ export function jobToProgress(job: IInboxCampaignJob): ISendProgress {
     currentCustomer: job.currentCustomer,
     restUntil: job.restUntil,
     logs: job.logs,
+    results: job.results ?? [],
     scheduledStartAt: job.scheduledStartAt,
     scheduledEndAt: job.scheduledEndAt,
     error: job.error
