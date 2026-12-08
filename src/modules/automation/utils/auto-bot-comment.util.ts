@@ -1,3 +1,4 @@
+import { blobToBase64 } from "src/utils/file.util"
 import type {
   BotCommentGroup,
   BotCommentItem,
@@ -56,22 +57,15 @@ export function parseCustomGroups(raw: string): BotCommentGroup[] {
     })
 }
 
-/** Reads up to `max` image files as data URLs. */
-export function readImageFiles(files: File[], max = 10): Promise<string[]> {
-  return Promise.all(
+/** Reads up to `max` image files as data URLs (unreadable files are skipped). */
+export async function readImageFiles(files: File[], max = 10): Promise<string[]> {
+  const settled = await Promise.allSettled(
     files
       .filter((f) => f.type.startsWith("image/"))
       .slice(0, max)
-      .map(
-        (file) =>
-          new Promise<string>((res, rej) => {
-            const r = new FileReader()
-            r.onload = () => res(r.result as string)
-            r.onerror = rej
-            r.readAsDataURL(file)
-          })
-      )
+      .map((file) => blobToBase64(file))
   )
+  return settled.flatMap((r) => (r.status === "fulfilled" ? [r.value] : []))
 }
 
 export const DEFAULT_BOT_SETTINGS: BotWizardSettings = {

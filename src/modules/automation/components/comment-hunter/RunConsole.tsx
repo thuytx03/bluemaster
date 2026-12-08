@@ -1,7 +1,8 @@
-import { CheckCircle2, ExternalLink, ListChecks, Terminal } from "lucide-react"
+import { CheckCircle2, ExternalLink, ListChecks, Terminal, XCircle } from "lucide-react"
 import { useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
+import { RunStats } from "src/modules/automation/components/shared/RunStats"
 import type {
   CkLogEntry,
   CkProgress,
@@ -12,7 +13,6 @@ import {
   truncate
 } from "src/modules/automation/utils/comment-hunter.util"
 import {
-  Badge,
   cn,
   EmptyState,
   Progress,
@@ -83,15 +83,24 @@ export function RunConsole({
             {progress.current}/{progress.total}
           </span>
         </div>
-        <div className="bm-flex bm-flex-wrap bm-gap-1.5">
-          <Badge tone="success">
-            {t("comment_hunter_progress_success", { count: progress.done })}
-          </Badge>
-          <Badge tone="danger">
-            {t("comment_hunter_progress_fail", { count: progress.fail })}
-          </Badge>
-        </div>
       </div>
+
+      <RunStats
+        items={[
+          {
+            tone: "success",
+            icon: <CheckCircle2 size={15} />,
+            label: t("run_stat_ok"),
+            value: progress.done
+          },
+          {
+            tone: "danger",
+            icon: <XCircle size={15} />,
+            label: t("run_stat_failed"),
+            value: progress.fail
+          }
+        ]}
+      />
 
       <div className="bm-flex bm-flex-col bm-overflow-hidden bm-rounded-xl bm-border bm-border-line bm-bg-surface">
         <div className="bm-border-b bm-border-line bm-p-1.5">

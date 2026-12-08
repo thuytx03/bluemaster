@@ -1,8 +1,9 @@
 import { ESocialProvider } from "src/constants/enum"
 import useDownloadProcesses from "src/stores/download-process.store"
 
-export const delay = (ms: number) =>
-  new Promise<void>((resolve) => setTimeout(resolve, ms))
+import { delay } from "src/utils/time.util"
+
+export { delay }
 
 /**
  * An error that makes going on pointless (e.g. the ZIP size cap was hit):

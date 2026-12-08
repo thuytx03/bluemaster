@@ -1,3 +1,4 @@
+import { parseFbJson } from "src/modules/facebook/utils/fb-parser.util"
 // DOM utility helpers ported from fb-aio helper.js
 
 export interface NotifyOptions {
@@ -68,9 +69,8 @@ export function notify({
     }
 }
 
-export function sleep(ms: number) {
-    return new Promise<void>(resolve => setTimeout(resolve, ms))
-}
+/** Same as `delay` (kept for the auto-run features that import `sleep`) */
+export { delay as sleep } from "src/utils/time.util"
 
 export function onElementsAdded(selector: string, callback: (nodes: NodeList) => void, once?: boolean) {
     const initial = document.querySelectorAll(selector)
@@ -211,7 +211,7 @@ export function deepFind(obj: unknown, path: string | string[], once = true, exa
     return once ? null : result
 }
 
+/** JSON body (Facebook's `for (;;);` guard stripped) or `defaultValue`; shares the facebook module's parser */
 export function parseSafe<T = unknown>(str = '', defaultValue: T = {} as T): T {
-    try { return JSON.parse(str) }
-    catch { return defaultValue }
+    return (parseFbJson(str) as T | undefined) ?? defaultValue
 }

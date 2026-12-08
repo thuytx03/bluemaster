@@ -1,4 +1,4 @@
-import { ArrowLeft, Check, Square } from "lucide-react"
+import { ArrowLeft, Check, CheckCircle2, ListChecks, Square, XCircle } from "lucide-react"
 import { useEffect, useRef } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -6,6 +6,7 @@ import {
   PostRadarStepIndicator,
   PostTypeBadge
 } from "src/modules/automation/components/post-radar/PostRadarParts"
+import { RunStats } from "src/modules/automation/components/shared/RunStats"
 import type { PostRadarController } from "src/modules/automation/hooks/usePostRadar"
 import {
   Badge,
@@ -99,21 +100,30 @@ export default function PostRadarRunning({
                 : t("post_radar_progress_ready")}
           </span>
         </div>
-        <div className="bm-flex bm-flex-wrap bm-items-center bm-gap-x-4 bm-gap-y-1 bm-text-[12px]">
-          <span className="bm-text-fg-muted">
-            {t("post_radar_progress_count", {
-              current: progress.current,
-              total: progress.total
-            })}
-          </span>
-          <span className="bm-font-semibold bm-text-success">
-            {t("post_radar_progress_success", { count: progress.done })}
-          </span>
-          <span className="bm-font-semibold bm-text-danger">
-            {t("post_radar_progress_fail", { count: progress.fail })}
-          </span>
-        </div>
       </Surface>
+
+      <RunStats
+        items={[
+          {
+            tone: "info",
+            icon: <ListChecks size={15} />,
+            label: t("run_stat_processed"),
+            value: `${progress.current}/${progress.total}`
+          },
+          {
+            tone: "success",
+            icon: <CheckCircle2 size={15} />,
+            label: t("run_stat_ok"),
+            value: progress.done
+          },
+          {
+            tone: "danger",
+            icon: <XCircle size={15} />,
+            label: t("run_stat_failed"),
+            value: progress.fail
+          }
+        ]}
+      />
 
       {/* Log */}
       <Surface padding="none" title={t("post_radar_progress_panel_title")}>

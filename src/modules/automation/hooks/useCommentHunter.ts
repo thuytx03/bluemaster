@@ -1,3 +1,4 @@
+import { isRunBlocked } from "src/modules/automation/utils/run-block.util"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -28,8 +29,7 @@ import {
   randomDelayMs
 } from "src/modules/automation/utils/comment-hunter.util"
 import {
-  DEFAULT_MAX_CONSECUTIVE_FAILS,
-  isBlockedMessage
+  DEFAULT_MAX_CONSECUTIVE_FAILS
 } from "src/modules/automation/utils/fb-errors.util"
 import { waitWithCountdown } from "src/utils/run-control.util"
 
@@ -341,7 +341,7 @@ export const useCommentHunter = () => {
         // Facebook limits / blocks the account, or too many failures in a row: stop the job
         if (failMsg !== null) {
           consecutiveFails++
-          if (isBlockedMessage(failMsg)) {
+          if (isRunBlocked(failMsg)) {
             haltMsg = t("comment_hunter_log_stopped_blocked")
             break
           }

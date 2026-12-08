@@ -32,7 +32,6 @@ interface PostCampaignState {
   maxGroups: number
   groupOrder: GroupOrder
   anonymous: boolean
-  skipFailed: boolean
   // Step 2 — campaign config (advanced)
   signature: string
   commentAfterPost: string
@@ -58,7 +57,6 @@ interface PostCampaignActions {
   setMaxGroups: (v: number) => void
   setGroupOrder: (v: GroupOrder) => void
   setAnonymous: (v: boolean) => void
-  setSkipFailed: (v: boolean) => void
   setSignature: (v: string) => void
   setCommentAfterPost: (v: string) => void
   setCommentImage: (img: MediaFile | null) => void
@@ -79,7 +77,6 @@ const initialState = (t?: TFunction): PostCampaignState => ({
   maxGroups: 0,
   groupOrder: "top_down",
   anonymous: false,
-  skipFailed: false,
   signature: "",
   commentAfterPost: "",
   commentImage: null,
@@ -133,7 +130,6 @@ export const usePostCampaignStore = create<
   setMaxGroups: (v) => set({ maxGroups: v }),
   setGroupOrder: (v) => set({ groupOrder: v }),
   setAnonymous: (v) => set({ anonymous: v }),
-  setSkipFailed: (v) => set({ skipFailed: v }),
   setSignature: (v) => set({ signature: v }),
   setCommentAfterPost: (v) => set({ commentAfterPost: v }),
   setCommentImage: (img) => set({ commentImage: img }),

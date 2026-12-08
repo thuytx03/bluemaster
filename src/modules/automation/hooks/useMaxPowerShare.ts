@@ -1,3 +1,4 @@
+import { isRunBlocked } from "src/modules/automation/utils/run-block.util"
 import { useCallback, useEffect, useRef, useState } from "react"
 import { useTranslation } from "react-i18next"
 
@@ -17,8 +18,7 @@ import {
   randInt
 } from "src/modules/automation/utils/max-power-share.util"
 import {
-  DEFAULT_MAX_CONSECUTIVE_FAILS,
-  isBlockedMessage
+  DEFAULT_MAX_CONSECUTIVE_FAILS
 } from "src/modules/automation/utils/fb-errors.util"
 import { useFacebook } from "src/modules/facebook/hooks/useFacebookSession"
 import { waitWhilePaused, waitWithCountdown } from "src/utils/run-control.util"
@@ -107,7 +107,7 @@ export function useMaxPowerShare() {
           return false
         }
         consecutiveFails++
-        const blocked = isBlockedMessage(failMsg)
+        const blocked = isRunBlocked(failMsg)
         if (!blocked && !(maxFails > 0 && consecutiveFails >= maxFails)) return false
         addLog({
           groupId: "",
@@ -249,7 +249,11 @@ export function useMaxPowerShare() {
 
         addLog({
           groupId: timeline.uid,
-          groupName: t("max_power_share_label_personal_timeline"),
+          groupName: t(
+            timeline.type === "page"
+              ? "max_power_share_label_page_timeline"
+              : "max_power_share_label_personal_timeline"
+          ),
           identityName: timeline.name || timeline.uid,
           ok: result.ok,
           msg: result.ok

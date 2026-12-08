@@ -1,3 +1,4 @@
+import { delay } from "src/utils/time.util"
 /**
  * Download primitives built directly on chrome.downloads.
  * Usable from any context that has the `downloads` permission available
@@ -37,7 +38,6 @@ export class ChromeDownloadException extends Error {
   }
 }
 
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
 const startDownload = (options: chrome.downloads.DownloadOptions) =>
   new Promise<number>((resolve, reject) => {
@@ -126,7 +126,7 @@ export const downloadFileWithChromeApi = async (
   }
 
   for (let attempt = 0; attempt <= retryCount; attempt++) {
-    if (attempt > 0) await sleep(delayBetweenRetriesMs)
+    if (attempt > 0) await delay(delayBetweenRetriesMs)
 
     let downloadId: number
     try {
@@ -149,7 +149,7 @@ export const downloadFileWithChromeApi = async (
         if (e.canResume && resumeAttempts < maxResumeAttempts) {
           resumeAttempts += 1
           // Back off (1s, 2s, 4s… capped at 30s) so an offline network is not hammered
-          await sleep(
+          await delay(
             Math.min(delayBetweenRetriesMs * 2 ** (resumeAttempts - 1), 30_000)
           )
           await resumeDownload(downloadId)

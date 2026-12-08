@@ -3,8 +3,7 @@ import { twMerge } from "tailwind-merge"
 import { ERemoteMessageType, ESocialProvider } from "src/constants/enum"
 import useAuthStore from "src/stores/auth.store"
 
-export const delay = (ms: number) =>
-  new Promise((resolve) => setTimeout(resolve, ms))
+export { delay } from "src/utils/time.util"
 
 /** Random integer between two bounds, both included (order-insensitive). */
 export const randomInt = (a: number, b: number) => {

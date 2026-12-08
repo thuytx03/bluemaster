@@ -8,6 +8,7 @@
  * worker again. The UI never runs the loop: it sends commands and mirrors the
  * stored record.
  */
+import { delay } from "src/utils/time.util"
 import { EStorageKey } from "src/constants/enum"
 import { ensureInboxConfig, getInboxRequestConfig } from "src/modules/inbox/services/inbox-background.service"
 import { sendOneMessage } from "src/modules/inbox/services/message-sender.service"
@@ -27,7 +28,6 @@ const MAX_RESULT_ERROR_LENGTH = 300
 let loopActive = false
 let keepAliveTimer: ReturnType<typeof setInterval> | null = null
 
-const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms))
 
 // ==================== STORAGE ====================
 
@@ -267,7 +267,7 @@ async function runLoop() {
         await chrome.alarms.create(ALARM_NAME, { when: restUntil })
         return
       }
-      await sleep(waitMs)
+      await delay(waitMs)
 
       job = await getCampaign()
       if (!job || job.id !== id || (job.status !== "running" && job.status !== "resting")) return
