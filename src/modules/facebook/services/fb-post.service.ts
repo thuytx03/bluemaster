@@ -799,6 +799,118 @@ export async function reactPost(
   }
 }
 
+// ─── post feedback id ─────────────────────────────────────────────────────────
+
+/**
+ * Facebook's comment mutation only accepts the post's pfbid feedback id
+ * (`feedback:pfbid…`); the numeric forms (`feedback:<postId>`,
+ * `feedback:<groupId>_<postId>`) answer "field_exception". Reactions still take
+ * the numeric form. The pfbid id is read from the post dialog query, whose
+ * storyID is `S:_I<owner>:VK:<postId>` — for a group post the group id works as
+ * the owner. Captured from facebook.com on 2026-12-08.
+ */
+const SINGLE_POST_QUERY_DOC_ID = "30046621494924424"
+const SINGLE_POST_QUERY_PROVIDERS = {
+  __relay_internal__pv__GHLShouldChangeAdIdFieldNamerelayprovider: true,
+  __relay_internal__pv__GHLShouldChangeSponsoredDataFieldNamerelayprovider: true,
+  __relay_internal__pv__CometFeedStory_enable_reactor_facepilerelayprovider: false,
+  __relay_internal__pv__CometFeedStory_enable_post_permalink_white_space_clickrelayprovider: false,
+  __relay_internal__pv__CometUFICommentActionLinksRewriteEnabledrelayprovider: true,
+  __relay_internal__pv__IsWorkUserrelayprovider: false,
+  __relay_internal__pv__CometUFICommentAvatarStickerAnimatedImagerelayprovider: false,
+  __relay_internal__pv__CometUFICommentActionLinkStableIDsrelayprovider: false,
+  __relay_internal__pv__ShowWorkplaceAgentAttributionrelayprovider: false,
+  __relay_internal__pv__TestPilotShouldIncludeDemoAdUseCaserelayprovider: false,
+  __relay_internal__pv__FBReels_deprecate_short_form_video_context_gkrelayprovider: true,
+  __relay_internal__pv__CometUFI_dedicated_comment_routable_dialog_gkrelayprovider: true,
+  __relay_internal__pv__FBReels_enable_view_dubbed_audio_type_gkrelayprovider: true,
+  __relay_internal__pv__CometFeedShareMedia_shouldPrefetchShareImagerelayprovider: true,
+  __relay_internal__pv__CometImmersivePhotoCanUserDisable3DMotionrelayprovider: false,
+  __relay_internal__pv__WorkCometIsEmployeeGKProviderrelayprovider: false,
+  __relay_internal__pv__IsMergQAPollsrelayprovider: false,
+  __relay_internal__pv__FBReelsMediaFooter_comet_enable_reels_ads_gkrelayprovider: true,
+  __relay_internal__pv__CometUFIReactionsEnableShortNamerelayprovider: false,
+  __relay_internal__pv__CometUFICommentAutoTranslationTyperelayprovider: "ORIGINAL",
+  __relay_internal__pv__GeminiUFISaveToKnowledgeHubGKrelayprovider: false,
+  __relay_internal__pv__CometUFIShareActionMigrationrelayprovider: true,
+  __relay_internal__pv__CometUFISingleLineUFIrelayprovider: true,
+  __relay_internal__pv__relay_provider_comet_ufi_ssr_seo_deferrelayprovider: true,
+  __relay_internal__pv__FBReelsIFUTileContent_reelsIFUPlayOnHoverrelayprovider: true,
+  __relay_internal__pv__GroupsCometGYSJFeedItemHeightrelayprovider: 206,
+  __relay_internal__pv__StoriesShouldEnablePhotosensitiveContentWarningrelayprovider: true,
+  __relay_internal__pv__ShouldEnableBakedInTextStoriesrelayprovider: false,
+  __relay_internal__pv__StoriesShouldIncludeFbNotesrelayprovider: true,
+  __relay_internal__pv__ProfileCometSeoIsViewerLoggedOutrelayprovider: false,
+  __relay_internal__pv__CometSinglePostDialogContent_isFloatingCTAEnabledrelayprovider: false
+}
+const FEEDBACK_ID_RE = /"feedback":\{"id":"(ZmVlZGJhY2s6[A-Za-z0-9+/=]+)"/
+const feedbackIdCache = new Map<string, string>()
+
+/** The post's comment feedback id (`base64("feedback:pfbid…")`), or null when it cannot be read. */
+export async function resolvePostFeedbackId(
+  postId: string,
+  groupId: string | null | undefined
+): Promise<string | null> {
+  const id = String(postId).trim()
+  if (/^pfbid/i.test(id)) return btoa("feedback:" + id)
+  const segs = id.split("_")
+  const numeric = segs[segs.length - 1]
+  const owner = String(groupId ?? "").trim() || (segs.length >= 2 ? segs[0] : "")
+  if (!/^\d+$/.test(numeric) || !/^\d+$/.test(owner)) return null
+
+  const key = `${owner}:${numeric}`
+  const cached = feedbackIdCache.get(key)
+  if (cached) return cached
+
+  const { uid, fbDtsg: dtsg, lsd } = await getSessionTokens()
+  if (!uid || !dtsg) return null
+  const variables = {
+    feedbackSource: 2,
+    feedLocation: "POST_PERMALINK_DIALOG",
+    focusCommentID: null,
+    privacySelectorRenderLocation: "COMET_STREAM",
+    renderLocation: "permalink",
+    scale: 1,
+    shouldChangeNodeFieldName: true,
+    storyID: btoa(`S:_I${owner}:VK:${numeric}`),
+    useDefaultActor: false,
+    ...SINGLE_POST_QUERY_PROVIDERS
+  }
+  const params = new URLSearchParams({
+    av: uid,
+    __user: uid,
+    __a: "1",
+    __comet_req: "15",
+    fb_dtsg: dtsg,
+    jazoest: generateJazoest(dtsg),
+    lsd: lsd ?? "",
+    fb_api_caller_class: "RelayModern",
+    fb_api_req_friendly_name: "CometSinglePostDialogContentQuery",
+    variables: JSON.stringify(variables),
+    server_timestamps: "true",
+    doc_id: SINGLE_POST_QUERY_DOC_ID
+  })
+  const raw = await fbFetch("https://www.facebook.com/api/graphql/", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded; charset=UTF-8",
+      ...(lsd ? { "x-fb-lsd": lsd } : {})
+    },
+    credentials: "include",
+    body: params.toString()
+  })
+  // the story's own feedback comes first; comment feedbacks follow it
+  const found = (raw?.data?.body ?? "").match(FEEDBACK_ID_RE)?.[1] ?? null
+  if (!found) return null
+  try {
+    if (!atob(found).startsWith("feedback:")) return null
+  } catch {
+    return null
+  }
+  feedbackIdCache.set(key, found)
+  return found
+}
+
 // ─── commentOnPost ─────────────────────────────────────────────────────────────
 
 function ufiFeedbackSuffixes(postId: string, groupId: string): string[] {
@@ -902,31 +1014,48 @@ export async function commentOnPost(
   const suffixes = ufiFeedbackSuffixes(rawId, gid)
   if (!suffixes.length)
     throw new CommentOnPostError("invalid_input", "Missing postId")
+  // pfbid feedback id first (the only form the mutation accepts today), then the
+  // numeric forms older posts / older Facebook builds used
+  const resolved = await resolvePostFeedbackId(rawId, gid).catch(() => null)
+  const feedbackIds = [
+    ...(resolved ? [resolved] : []),
+    ...suffixes.map((sfx) => btoa("feedback:" + sfx))
+  ]
+  const numericPostId = suffixes[0]
 
   const attachments = photoId ? [{ media: { id: photoId } }] : []
   const jazoest = generateJazoest(dtsg)
   let lastMsg = "Comment failed"
 
-  for (const suffix of suffixes) {
-    const feedbackId = btoa("feedback:" + suffix)
+  for (const feedbackId of feedbackIds) {
     const attrTail = String(Math.floor(Math.random() * 900000) + 100000)
     const groupAttribution = `CometGroupDiscussionRoot.react,comet.group,unexpected,${Date.now()},${attrTail},${gid},,,`
 
+    // Shape of Facebook's own useCometUFICreateCommentMutation (captured 2026-12-08);
+    // an older shape made the current doc_id answer "field_exception"
+    const postUrl = gid
+      ? `https://www.facebook.com/groups/${gid}/permalink/${numericPostId.split("_").pop()}/`
+      : `https://www.facebook.com/${numericPostId}`
     const input = {
       actor_id: actorId,
       client_mutation_id: "1",
-      attachments,
+      attachments: attachments.length ? attachments : null,
       feedback_id: feedbackId,
       formatting_style: null,
+      is_inline_vote_enabled_for_qna: false,
+      is_self_disclosed_as_ai_generated: false,
+      reply_target_clicked: false,
       message: { ranges: [], text: text },
+      attribution_id_v2: groupAttribution,
       vod_video_timestamp: null,
       is_tracking_encrypted: false,
       tracking: [],
+      feedback_source: "OBJECT",
       idempotence_token: `client:${crypto.randomUUID()}`,
       session_id: crypto.randomUUID(),
-      attribution_id_v2: groupAttribution,
-      feedback_referrer: "/",
-      feedback_source: "PROFILE"
+      downstream_share_session_id: crypto.randomUUID(),
+      downstream_share_session_origin_uri: postUrl,
+      downstream_share_session_start_time: String(Date.now())
     }
 
     const variables = {
@@ -939,12 +1068,16 @@ export async function commentOnPost(
       scale: 1,
       useDefaultActor: false,
       focusCommentID: null,
+      translationType: "ORIGINAL",
+      canUseNicknameOnComet: false,
       __relay_internal__pv__groups_comet_use_glvrelayprovider: false,
       __relay_internal__pv__CometUFICommentActionLinksRewriteEnabledrelayprovider:
         false,
+      __relay_internal__pv__IsWorkUserrelayprovider: false,
       __relay_internal__pv__CometUFICommentAvatarStickerAnimatedImagerelayprovider:
         false,
-      __relay_internal__pv__IsWorkUserrelayprovider: false,
+      __relay_internal__pv__CometUFICommentActionLinkStableIDsrelayprovider: false,
+      __relay_internal__pv__ShowWorkplaceAgentAttributionrelayprovider: false,
       __relay_internal__pv__CometUFICommentAutoTranslationTyperelayprovider:
         "ORIGINAL"
     }
@@ -964,7 +1097,7 @@ export async function commentOnPost(
       fb_api_req_friendly_name: "useCometUFICreateCommentMutation",
       variables: JSON.stringify(variables),
       server_timestamps: "true",
-      doc_id: "26225722187077813",
+      doc_id: "40553203964293977",
       __spin_r: String(siteData?.__spin_r ?? ""),
       __spin_b: String(siteData?.__spin_b ?? "trunk"),
       __spin_t: String(siteData?.__spin_t ?? ""),

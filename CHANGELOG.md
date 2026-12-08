@@ -26,6 +26,7 @@ All notable changes to this project are documented here. The format follows [Kee
 - CI runs with read-only permissions; release actions are pinned to commit SHAs.
 
 ### Fixed
+- Comments (Post Campaign comment-after-post, Comment Hunter, Auto Bot Comment) work again: Facebook's comment mutation now only accepts the post's pfbid feedback id, which is looked up from the post (numeric ids answered "field_exception"); the mutation uses Facebook's current doc_id and variables.
 - Delay settings are kept across page loads (Facebook deletes unknown keys from its own localStorage a few seconds after each load, so they were silently reset); Max Power Share and Post Campaign rest ranges were inverted and are now 120–300 s and 600–900 s.
 - Cached lists (friends, groups, following, liked pages, requests, posts, message threads) survive a page reload instead of being refetched on every visit; expired entries are cleaned up when the browser starts.
 - Acting as a Page: profile requests wait while the `i_user` cookie is swapped, and a service worker stopped mid-request restores the cookie when it starts again instead of leaving the browser acting as the Page.
