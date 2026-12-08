@@ -4,6 +4,8 @@ All notable changes to this project are documented here. The format follows [Kee
 
 ## [Unreleased]
 
+## [1.3.0] - 2026-12-08
+
 ### Added
 - **Page Inviter** (Automation): invite friends to like / follow your Pages in three steps (Pages → people → start). Pages come from the ones you manage, the open tab, or an id / username / link. Invite everyone not invited yet (optional name, gender and never-invite filters) or pick people from the list Facebook's own invite dialog shows, paste UIDs or profile links (usernames are converted to UIDs), and reuse saved lists, including the people invited by the last run. Invites go through Facebook's invite API (built in, and refreshed from the page whenever Facebook changes it) or by driving the invite dialog on the open Page; Auto falls back to the dialog when the API keeps failing. A queue of Pages, batch size, random delays, long rests, per-Page and daily caps, a stop on repeated failures or on Facebook's limit, pause / resume, a live log, per-Page history and CSV export. Rewritten from scratch (inspired by a third-party extension without a license; none of its code is used).
 - **Message Cleaner** (Content): archive or delete many Messenger chats in three steps (chats → action → start). Chats come from Facebook's API (inbox and archived, with type, last activity and unread count) plus the Messenger page's own list for end-to-end encrypted chats; filter by type, age, unread and name / id, and protect chats so they are never touched. Optionally every message is saved to an HTML file first, and a chat is only touched once Chrome confirms the file is saved. Deleting asks you to type the number of chats. Random delays, a daily cap, a stop on repeated failures, pause / resume / stop, waits (instead of failing) while the tab is hidden or Facebook asks for the chats PIN, a live log, CSV export and a history tab. Rewritten from scratch (inspired by a third-party extension; none of its code is used).
@@ -122,3 +124,4 @@ First public release under the Bluemaster name.
 [1.0.2]: https://github.com/thuytx03/bluemaster/compare/v1.0.1...v1.0.2
 [1.1.0]: https://github.com/thuytx03/bluemaster/compare/v1.0.2...v1.1.0
 [1.2.0]: https://github.com/thuytx03/bluemaster/compare/v1.1.0...v1.2.0
+[1.3.0]: https://github.com/thuytx03/bluemaster/compare/v1.2.0...v1.3.0
