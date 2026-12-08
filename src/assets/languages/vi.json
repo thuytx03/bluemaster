@@ -2082,5 +2082,6 @@
     "campaign_manager_runner_log_comment_failed": "Bình luận thất bại: {{error}}",
     "run_stat_processed": "Đã chạy",
     "run_stat_ok": "Thành công",
-    "run_stat_failed": "Thất bại"
+    "run_stat_failed": "Thất bại",
+    "max_power_share_label_page_timeline": "Tường Page"
 }

@@ -2082,5 +2082,6 @@
     "campaign_manager_runner_log_comment_failed": "Comment failed: {{error}}",
     "run_stat_processed": "Processed",
     "run_stat_ok": "Succeeded",
-    "run_stat_failed": "Failed"
+    "run_stat_failed": "Failed",
+    "max_power_share_label_page_timeline": "Page timeline"
 }

@@ -249,7 +249,11 @@ export function useMaxPowerShare() {
 
         addLog({
           groupId: timeline.uid,
-          groupName: t("max_power_share_label_personal_timeline"),
+          groupName: t(
+            timeline.type === "page"
+              ? "max_power_share_label_page_timeline"
+              : "max_power_share_label_personal_timeline"
+          ),
           identityName: timeline.name || timeline.uid,
           ok: result.ok,
           msg: result.ok
